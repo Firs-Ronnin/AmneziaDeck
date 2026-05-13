@@ -1,0 +1,17 @@
+{
+  "name": "Amnezia Decky",
+  "author": "OpenAI Codex",
+  "flags": [
+    "root"
+  ],
+  "api_version": 1,
+  "publish": {
+    "tags": [
+      "vpn",
+      "amnezia",
+      "network"
+    ],
+    "description": "Manage exported Amnezia VPN profiles from Steam Deck Game Mode.",
+    "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/decky-loader"
+  }
+}

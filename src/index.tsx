@@ -1,0 +1,406 @@
+import { callable, definePlugin, toaster } from "@decky/api";
+import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
+import type { CSSProperties, ChangeEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FaShieldAlt } from "react-icons/fa";
+
+type ProfileKind = "amneziawg" | "wireguard" | "openvpn";
+type KindHint = ProfileKind | "auto";
+
+interface ProfileSummary {
+  id: string;
+  name: string;
+  kind: ProfileKind;
+  interface_name: string;
+  config_path: string;
+  created_at: string;
+  updated_at: string;
+  active: boolean;
+}
+
+interface PluginStatus {
+  connected: boolean;
+  active_profile_id: string | null;
+  active_profile_name: string | null;
+  active_profile_kind: ProfileKind | null;
+  connected_at: string | null;
+  last_error: string | null;
+  last_output: string | null;
+  last_handshake: string | null;
+  profiles: ProfileSummary[];
+  capabilities: Record<string, string | null>;
+  notes: string[];
+}
+
+interface ActionResult {
+  ok: boolean;
+  message: string;
+  status: PluginStatus;
+}
+
+const getStatus = callable<[], PluginStatus>("get_status");
+const saveProfile = callable<[string, string, KindHint], ActionResult>("save_profile");
+const importProfileFromPath = callable<[string, string, KindHint], ActionResult>(
+  "import_profile_from_path",
+);
+const connectProfile = callable<[string], ActionResult>("connect_profile");
+const disconnectActive = callable<[], ActionResult>("disconnect_active");
+const deleteProfile = callable<[string], ActionResult>("delete_profile");
+
+const cardStyle: CSSProperties = {
+  width: "100%",
+  padding: "14px",
+  borderRadius: "10px",
+  background: "rgba(255, 255, 255, 0.05)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  boxSizing: "border-box",
+};
+
+const formControlStyle: CSSProperties = {
+  width: "100%",
+  padding: "10px 12px",
+  borderRadius: "8px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  background: "rgba(0, 0, 0, 0.22)",
+  color: "inherit",
+  boxSizing: "border-box",
+  marginBottom: "10px",
+};
+
+const buttonRowStyle: CSSProperties = {
+  display: "flex",
+  gap: "8px",
+  flexWrap: "wrap",
+  marginTop: "8px",
+};
+
+const actionButtonStyle = (danger = false): CSSProperties => ({
+  border: "none",
+  borderRadius: "999px",
+  padding: "8px 14px",
+  background: danger ? "#912f2f" : "#1d5f74",
+  color: "#ffffff",
+  cursor: "pointer",
+  fontWeight: 600,
+});
+
+function describeCapability(pathValue: string | null): string {
+  return pathValue ? `found: ${pathValue}` : "missing";
+}
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return String(error);
+}
+
+function Content() {
+  const [status, setStatus] = useState<PluginStatus | null>(null);
+  const [busyLabel, setBusyLabel] = useState<string>("");
+  const [profileName, setProfileName] = useState<string>("");
+  const [profileKind, setProfileKind] = useState<KindHint>("auto");
+  const [configText, setConfigText] = useState<string>("");
+  const [configPath, setConfigPath] = useState<string>("");
+  const [pluginError, setPluginError] = useState<string>("");
+  const backgroundErrorRef = useRef<string>("");
+
+  const loadStatus = async (notifyOnError = false) => {
+    try {
+      const next = await getStatus();
+      setStatus(next);
+      setPluginError("");
+      backgroundErrorRef.current = "";
+      return next;
+    } catch (error) {
+      const message = getErrorMessage(error);
+      setPluginError(message);
+      if (notifyOnError || backgroundErrorRef.current !== message) {
+        toaster.toast({
+          title: "Amnezia Decky",
+          body: message,
+        });
+      }
+      backgroundErrorRef.current = message;
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    let disposed = false;
+
+    const refresh = async () => {
+      const next = await loadStatus(false);
+      if (!disposed && next) {
+        setStatus(next);
+      } else if (disposed) {
+        return;
+      }
+      if (!disposed && next === null) {
+        const message = backgroundErrorRef.current;
+        if (message) {
+          setPluginError(message);
+        }
+      }
+    };
+
+    void refresh();
+    const intervalId = window.setInterval(() => {
+      void refresh();
+    }, 5000);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  const runAction = async (label: string, action: () => Promise<ActionResult>) => {
+    setBusyLabel(label);
+    try {
+      const result = await action();
+      setStatus(result.status);
+      setPluginError(result.status.last_error ?? "");
+      toaster.toast({
+        title: result.ok ? "Amnezia Decky" : "Action failed",
+        body: result.message,
+      });
+      return result;
+    } catch (error) {
+      const message = getErrorMessage(error);
+      setPluginError(message);
+      toaster.toast({
+        title: "Amnezia Decky",
+        body: message,
+      });
+      throw error;
+    } finally {
+      setBusyLabel("");
+    }
+  };
+
+  const onSaveFromText = async () => {
+    const result = await runAction("Saving profile", () =>
+      saveProfile(profileName, configText, profileKind),
+    );
+
+    if (result.ok) {
+      setProfileName("");
+      setConfigText("");
+    }
+  };
+
+  const onImportFromPath = async () => {
+    const result = await runAction("Importing file", () =>
+      importProfileFromPath(configPath, profileName, profileKind),
+    );
+
+    if (result.ok) {
+      setProfileName("");
+      setConfigPath("");
+    }
+  };
+
+  return (
+    <>
+      <PanelSection title="Connection">
+        <PanelSectionRow>
+          <div style={cardStyle}>
+            <div>
+              <strong>Status:</strong> {status?.connected ? "Connected" : "Disconnected"}
+            </div>
+            <div>
+              <strong>Profile:</strong> {status?.active_profile_name ?? "None"}
+            </div>
+            <div>
+              <strong>Type:</strong> {status?.active_profile_kind ?? "None"}
+            </div>
+            <div>
+              <strong>Connected at:</strong> {status?.connected_at ?? "n/a"}
+            </div>
+            <div>
+              <strong>Latest handshake:</strong> {status?.last_handshake ?? "n/a"}
+            </div>
+          </div>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => void loadStatus(true)}>
+            Refresh status
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={() => void runAction("Disconnecting", () => disconnectActive())}
+          >
+            Disconnect active profile
+          </ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Saved Profiles">
+        {status?.profiles.length ? (
+          status.profiles.map((profile) => (
+            <PanelSectionRow key={profile.id}>
+              <div style={cardStyle}>
+                <div>
+                  <strong>{profile.name}</strong>
+                </div>
+                <div>Type: {profile.kind}</div>
+                <div>Interface: {profile.interface_name}</div>
+                <div>Config: {profile.config_path}</div>
+                <div>{profile.active ? "Currently active" : "Inactive"}</div>
+                <div style={buttonRowStyle}>
+                  <button
+                    style={actionButtonStyle()}
+                    disabled={busyLabel.length > 0}
+                    onClick={() =>
+                      void runAction("Connecting", () => connectProfile(profile.id))
+                    }
+                  >
+                    Connect
+                  </button>
+                  <button
+                    style={actionButtonStyle(true)}
+                    disabled={busyLabel.length > 0}
+                    onClick={() =>
+                      void runAction("Deleting", () => deleteProfile(profile.id))
+                    }
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            </PanelSectionRow>
+          ))
+        ) : (
+          <PanelSectionRow>
+            <div style={cardStyle}>No profiles saved yet.</div>
+          </PanelSectionRow>
+        )}
+      </PanelSection>
+
+      <PanelSection title="Import Profile">
+        <PanelSectionRow>
+          <div style={cardStyle}>
+            <div style={{ marginBottom: "10px" }}>
+              Supports `.conf`, `.ovpn`, `.vpn`, and raw `vpn://` keys.
+            </div>
+            <input
+              aria-label="Profile name"
+              placeholder="Profile name (optional for vpn://)"
+              style={formControlStyle}
+              value={profileName}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                setProfileName(event.target.value)
+              }
+            />
+            <select
+              aria-label="Profile type"
+              style={formControlStyle}
+              value={profileKind}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+                setProfileKind(event.target.value as KindHint)
+              }
+            >
+              <option value="auto">Auto detect</option>
+              <option value="amneziawg">AmneziaWG</option>
+              <option value="wireguard">WireGuard</option>
+              <option value="openvpn">OpenVPN</option>
+            </select>
+            <input
+              aria-label="Config file path"
+              placeholder="/home/deck/Downloads/amnezia_config.vpn"
+              style={formControlStyle}
+              value={configPath}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                setConfigPath(event.target.value)
+              }
+            />
+            <ButtonItem layout="below" onClick={() => void onImportFromPath()}>
+              Import from file path (.vpn/.conf/.ovpn)
+            </ButtonItem>
+            <textarea
+              aria-label="Config text"
+              placeholder="Paste .conf, .ovpn, .vpn contents, or vpn:// key here"
+              rows={10}
+              style={formControlStyle}
+              value={configText}
+              onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+                setConfigText(event.target.value)
+              }
+            />
+            <ButtonItem layout="below" onClick={() => void onSaveFromText()}>
+              Save pasted config or key
+            </ButtonItem>
+          </div>
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Environment">
+        <PanelSectionRow>
+          <div style={cardStyle}>
+            <div>ip: {describeCapability(status?.capabilities.ip ?? null)}</div>
+            <div>wg: {describeCapability(status?.capabilities.wg ?? null)}</div>
+            <div>wg-quick: {describeCapability(status?.capabilities.wg_quick ?? null)}</div>
+            <div>awg: {describeCapability(status?.capabilities.awg ?? null)}</div>
+            <div>
+              awg-quick: {describeCapability(status?.capabilities.awg_quick ?? null)}
+            </div>
+            <div>openvpn: {describeCapability(status?.capabilities.openvpn ?? null)}</div>
+          </div>
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Notes">
+        {pluginError ? (
+          <PanelSectionRow>
+            <div style={cardStyle}>
+              <strong>Plugin error</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{pluginError}</pre>
+            </div>
+          </PanelSectionRow>
+        ) : null}
+        {(status?.notes ?? []).map((note) => (
+          <PanelSectionRow key={note}>
+            <div style={cardStyle}>{note}</div>
+          </PanelSectionRow>
+        ))}
+        {status?.last_error ? (
+          <PanelSectionRow>
+            <div style={cardStyle}>
+              <strong>Last error</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{status.last_error}</pre>
+            </div>
+          </PanelSectionRow>
+        ) : null}
+        {status?.last_output ? (
+          <PanelSectionRow>
+            <div style={cardStyle}>
+              <strong>Last output</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{status.last_output}</pre>
+            </div>
+          </PanelSectionRow>
+        ) : null}
+        {busyLabel ? (
+          <PanelSectionRow>
+            <div style={cardStyle}>Working: {busyLabel}</div>
+          </PanelSectionRow>
+        ) : null}
+      </PanelSection>
+    </>
+  );
+}
+
+export default definePlugin(() => {
+  return {
+    name: "Amnezia Decky",
+    titleView: <div>Amnezia Decky</div>,
+    content: <Content />,
+    icon: <FaShieldAlt />,
+    onDismount() {
+      console.log("Amnezia Decky unloaded");
+    },
+  };
+});
