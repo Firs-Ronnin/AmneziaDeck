@@ -13,7 +13,7 @@
     "vpn",
     "vless"
   ],
-  "author": "OpenAI Codex",
+  "author": "Firs-Ronnin",
   "license": "MIT",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",

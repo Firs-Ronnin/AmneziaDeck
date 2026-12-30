@@ -1,73 +1,100 @@
 # OwlTun
 
-Плагин [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) для управления VLESS, WireGuard и OpenVPN на Steam Deck.
+**English** | [Русский](README.ru.md)
 
-## VLESS на Steam Deck
+VPN client for Steam Deck Game Mode. OwlTun is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that connects to VLESS, WireGuard and OpenVPN servers from the Quick Access menu.
 
-1. Перед обновлением отключите старый туннель. AmneziaWG, ключи `vpn://` и файлы `.vpn` не поддерживаются.
-2. Установите ZIP плагина через Decky. Откройте настройки кнопкой с шестерёнкой в заголовке плагина. В разделе Diagnostics проверьте Xray, TUN и resolvectl. Для системного DNS нужны работающий systemd-resolved и его использование системой.
-3. В разделе Add вставьте ссылку `vless://` или укажите путь к текстовому файлу с этой ссылкой. Имя берётся из фрагмента ссылки. Поддерживаются TLS и REALITY, TCP с опциональным Vision, базовые WS, gRPC и XHTTP. Расширенные параметры XHTTP не поддерживаются.
-4. В панели плагина выберите Source и Location, затем нажмите Connect. Source появляется, если источников несколько. Во время подключения новая локация применяется только кнопкой Switch. Выбор сохраняется при закрытии панели. TUN active означает, что запущен процесс и появился интерфейс. Проверьте внешний IP, DNS, IPv6 и UDP в игре. После отключения и сна проверьте восстановление сети.
+## Features
 
-Плагин запускается от root. Используйте только доверенные конфиги. Профили хранятся на диске без шифрования, новые файлы создаются с правами 0600. Имя сервера разрешается до запуска туннеля системным DNS. Затем Xray направляет DNS через Cloudflare DoH. Более специфичные маршруты, включая локальную сеть, могут обходить туннель. Kill switch отсутствует. Выгрузка плагина останавливает Xray.
+- Connect, disconnect and switch locations without leaving Game Mode
+- VLESS over TLS or REALITY, powered by the bundled Xray-core
+- VLESS subscriptions with automatic updates
+- WireGuard `.conf` and OpenVPN `.ovpn` profiles
+- Full-screen settings page and diagnostics
 
-## Подписки VLESS
+## Requirements
 
-В настройках, в разделе Add, вставьте HTTPS URL. Поддерживаются списки ссылок VLESS в обычном тексте и Base64. Другие протоколы и неподдерживаемые параметры пропускаются. URL и ссылки хранятся локально в файле с правами 0600.
+- Steam Deck with [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)
+- VLESS: `/dev/net/tun` and an active `systemd-resolved` that handles system DNS
+- WireGuard: `wireguard-tools`
+- OpenVPN: `openvpn`
 
-Задайте период обновления от 1 до 720 часов или оставьте поле пустым. Тогда используется `profile-update-interval` из ответа провайдера, а при его отсутствии 24 часа. В разделе Subscriptions можно изменить период, обновить список вручную или удалить подписку. Backend обновляет подписки, пока работает Decky, даже при закрытой панели. При ошибке сохраняется последний список и запрос повторяется через 15 минут. Удалённая провайдером активная локация остаётся подключённой до отключения.
+Xray-core is included in the plugin ZIP. The WireGuard and OpenVPN tools are not.
 
-## Зависимости
+## Installation
 
-В ZIP включён Linux amd64 [Xray-core 26.12.22](https://github.com/XTLS/Xray-core/tree/v26.12.22) с лицензией MPL-2.0. Сборщик загружает официальный архив и проверяет SHA-256. При обновлении движка обновите хеш архива в `package.ps1` и самого файла в `xray.py`. Для WireGuard и OpenVPN по-прежнему нужны системные `wireguard-tools` и `openvpn` соответственно.
+1. Download `OwlTun-<version>.zip` from [Releases](../../releases). Do not use the `-source.zip` file.
+2. Install the ZIP through Decky Loader.
+3. Open OwlTun and press the gear button in its header. Check your system under **Diagnostics**.
 
-## Разработка
+Disconnect the active tunnel before updating the plugin.
 
-Шаблон фронтенда основан на актуальном decky-plugin-template.
+## Usage
 
-### Сборка фронтенда
+1. In settings, open **Add** and paste a `vless://` link or an HTTPS subscription URL. To import a file, enter the path to a `.vless`, `.conf` or `.ovpn` file.
+2. In the plugin panel, choose a **Source** and a **Location**. Source appears only when there are several.
+3. Press **Connect**.
+
+Choosing another location does not interrupt the current connection. Press **Switch to …** to apply it.
+
+For VLESS, **TUN active** means that Xray is running and the network interface exists. It does not confirm that the server is reachable. Check your external IP, DNS, IPv6 and in-game UDP after the first connection.
+
+### Subscriptions
+
+OwlTun accepts lists of VLESS links in plain text or Base64. Other protocols and unsupported links are skipped.
+
+The refresh interval can be 1 to 720 hours. If it is blank, OwlTun uses the provider's `profile-update-interval`, or 24 hours if there is none. Updates run in the background while Decky is running. After a failed update, the last list is kept and OwlTun retries in 15 minutes.
+
+If the provider removes the location you are using, it stays connected until you disconnect.
+
+## Supported formats
+
+| Protocol | Supported |
+|---|---|
+| VLESS security | TLS, REALITY |
+| VLESS transport | TCP (optional Vision), WebSocket, gRPC, XHTTP (basic options) |
+| WireGuard | `.conf` |
+| OpenVPN | `.ovpn` |
+
+AmneziaWG, `vpn://` keys and `.vpn` files are not supported.
+
+## Security and limitations
+
+- The plugin runs as root. Import only configs you trust.
+- Profiles and subscriptions are stored on the device without encryption. Config and subscription files are readable only by their owner.
+- There is no kill switch. If the tunnel stops, traffic goes through the regular connection.
+- More specific routes, including the local network, may bypass the VLESS tunnel.
+- The VLESS server name is resolved through system DNS before the tunnel starts. After that, Xray sends DNS queries to Cloudflare over HTTPS.
+- Unloading the plugin stops Xray.
+
+## Development
+
+You need Node.js 24, Python 3.11 and PowerShell.
+
+Build the frontend:
 
 ```bash
-npm install
+npm ci
 npm run build
 ```
 
-Если предпочитаете `pnpm`, структура проекта совместима и с ним:
+Run the checks:
 
 ```bash
-pnpm i
-pnpm run build
+npm exec -- tsc --noEmit
+python -m unittest discover -s tests
 ```
 
-Если `npm` в вашей среде не может писать в глобальный cache, используйте локальный:
-
-```bash
-npm install --cache .npm-cache
-npm run build --cache .npm-cache
-```
-
-### Сборка zip для Decky
-
-В проект добавлен PowerShell-скрипт, который собирает фронтенд и упаковывает готовый Decky zip:
+Build the plugin ZIP:
 
 ```powershell
 .\package.ps1
 ```
 
-Готовый архив появится в:
+The result is saved to `release/OwlTun.zip`. Add `-SkipBuild` to package an existing frontend build. The script downloads Xray-core and verifies its SHA-256.
 
-```text
-.\release\OwlTun.zip
-```
+To update Xray-core, change its version and archive hash in `package.ps1`, and the binary hash in `py_modules/owltun/xray.py`.
 
-Если фронтенд уже собран и нужно только переупаковать архив:
+## License
 
-```powershell
-.\package.ps1 -SkipBuild
-```
-
-### Локальная проверка Python-части
-
-```bash
-py -m unittest discover -s tests
-```
+[MIT](LICENSE). The plugin ZIP includes [Xray-core 26.12.22](https://github.com/XTLS/Xray-core/tree/v26.12.22), licensed under MPL-2.0.
