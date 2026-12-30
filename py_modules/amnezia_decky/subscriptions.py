@@ -9,6 +9,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -36,8 +37,15 @@ def subscription_host(url: str) -> str:
 
 class HTTPSRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        subscription_host(newurl)
+        try:
+            subscription_host(newurl)
+        except ValueError:
+            raise SubscriptionResponseError("The provider redirected to an invalid or non-HTTPS URL.") from None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class SubscriptionResponseError(ValueError):
+    pass
 
 
 @dataclass
@@ -87,30 +95,52 @@ def parse_interval(value: str) -> int | None:
 
 
 def parse_feed(body: bytes, headers, subscription_id: str) -> tuple[list[Location], int | None, int]:
+    provider_hours = headers.get("profile-update-interval")
+
+    def split_entries(content: str) -> list[str]:
+        nonlocal provider_hours
+        entries = []
+        for index, raw in enumerate(content.splitlines()):
+            line = raw.strip()
+            if line.startswith(("#", "//")):
+                key, _, value = line.lstrip("#/ ").partition(":")
+                if index < 10 and provider_hours is None and key.lower() == "profile-update-interval":
+                    provider_hours = value.strip()
+            elif line:
+                entries.append(line)
+        return entries
+
     try:
-        content = body.decode("utf-8-sig")
-        if "://" not in content:
-            encoded = b"".join(body.split())
-            content = base64.b64decode(encoded + b"=" * (-len(encoded) % 4),
+        content = body.decode("utf-8-sig").strip()
+        if content.startswith("<"):
+            raise ValueError("The provider returned a web page. Use its direct VLESS subscription URL.")
+        if content.startswith(("{", "[")) or content.lower().startswith(("proxies:", "proxy-groups:")):
+            raise ValueError("The provider returned a configuration file. Select its VLESS links or Base64 export.")
+    except UnicodeError:
+        raise ValueError("The subscription response is not UTF-8 text.") from None
+
+    entries = split_entries(content)
+    if entries and not any("://" in line for line in entries):
+        try:
+            encoded = "".join("".join(entries).split()).encode("ascii")
+            decoded = base64.b64decode(encoded + b"=" * (-len(encoded) % 4),
                                        altchars=b"-_", validate=True).decode("utf-8-sig")
-    except ValueError:
-        raise ValueError("Expected a text or Base64 subscription with VLESS links.") from None
+            entries = split_entries(decoded)
+        except ValueError:
+            raise ValueError("Expected a text or Base64 subscription with VLESS links.") from None
 
     locations: dict[str, Location] = {}
-    provider_hours = headers.get("profile-update-interval")
+    rejected: dict[str, int] = {}
     skipped = 0
-    for index, raw in enumerate(content.splitlines()):
-        line = raw.strip()
-        if not line:
-            continue
-        if line.startswith(("#", "//")):
-            key, _, value = line.lstrip("#/ ").partition(":")
-            if index < 10 and provider_hours is None and key.lower() == "profile-update-interval":
-                provider_hours = value.strip()
+    for line in entries:
+        if not line.lower().startswith("vless://"):
+            skipped += 1
             continue
         try:
             name, outbound = parse_link(line)
-        except ValueError:
+        except ValueError as exc:
+            reason = str(exc)
+            rejected[reason] = rejected.get(reason, 0) + 1
             skipped += 1
             continue
         key = json.dumps(outbound, sort_keys=True)
@@ -119,7 +149,10 @@ def parse_feed(body: bytes, headers, subscription_id: str) -> tuple[list[Locatio
         if len(locations) > MAX_LOCATIONS:
             raise ValueError("The subscription exceeds the limit of 1000 locations.")
     if not locations:
-        raise ValueError("The subscription contains no supported VLESS locations.")
+        if rejected:
+            reason = max(rejected, key=rejected.__getitem__)
+            raise ValueError(f"No VLESS locations could be imported. {reason}")
+        raise ValueError("The subscription contains no VLESS links.")
     try:
         interval = parse_interval(provider_hours or "")
     except ValueError:
@@ -142,8 +175,14 @@ def fetch_feed(url: str, subscription_id: str) -> tuple[list[Location], int | No
                     break
                 payload.extend(chunk)
                 if len(payload) > MAX_BYTES:
-                    raise ValueError
+                    raise SubscriptionResponseError("The subscription response exceeds 2 MB.")
             headers = response.headers
+    except HTTPError as exc:
+        status = exc.code
+        exc.close()
+        raise ValueError(f"The subscription server returned HTTP {status}. Check the link with your provider.") from None
+    except SubscriptionResponseError:
+        raise
     except (OSError, ValueError, http.client.HTTPException):
         raise ValueError("Could not download the subscription. Check its URL and network.") from None
     return parse_feed(bytes(payload), headers, subscription_id)

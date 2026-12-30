@@ -123,6 +123,7 @@ function Content() {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [importError, setImportError] = useState("");
   const [selectedId, setSelectedId] = useState(() => localStorage.getItem(storageKey) ?? "");
   const [profileToRemove, setProfileToRemove] = useState("");
   const [subscriptionId, setSubscriptionId] = useState("");
@@ -160,7 +161,11 @@ function Content() {
     };
   }, []);
 
-  const run = async (label: string, action: () => Promise<Result>) => {
+  const run = async (
+    label: string,
+    action: () => Promise<Result>,
+    reportError: (message: string) => void = setError,
+  ) => {
     if (actionPending.current) return false;
     actionPending.current = true;
     revision.current++;
@@ -168,11 +173,11 @@ function Content() {
     try {
       const result = await action();
       setStatus(result.status);
-      setError(result.ok ? "" : result.message);
+      reportError(result.ok ? "" : result.message);
       toaster.toast({ title: "Amnezia Decky", body: result.message });
       return result.ok;
     } catch {
-      setError("Backend unavailable.");
+      reportError("Backend unavailable. Reload the plugin and try again.");
       return false;
     } finally {
       actionPending.current = false;
@@ -226,21 +231,27 @@ function Content() {
 
       <Section title="Add profile or subscription">
         <TextField label="VLESS link or HTTPS subscription URL" bIsPassword value={input}
-          onChange={(event) => setInput(event.target.value)} />
+          onChange={(event) => {
+            setInput(event.target.value);
+            setImportError("");
+          }} />
         <TextField label="Name (optional)" value={name} onChange={(event) => setName(event.target.value)} />
         {isSubscription && (
           <TextField label="Refresh interval (hours)" placeholder="Provider default"
             value={interval} onChange={(event) => setInterval(event.target.value)} />
         )}
         <Action disabled={!!busy || !input.trim()} onClick={async () => {
+          setImportError("");
           const ok = await run(isSubscription ? "Importing subscription" : "Saving profile", () =>
-            isSubscription ? addSubscription(input, name, interval) : saveProfile(name, input, "auto"));
+            isSubscription ? addSubscription(input, name, interval) : saveProfile(name, input, "auto"),
+          setImportError);
           if (ok) {
             setInput("");
             setName("");
             setInterval("");
           }
         }}>{isSubscription ? "Add subscription" : "Add profile"}</Action>
+        {importError && <PanelSectionRow><div role="alert">{importError}</div></PanelSectionRow>}
         <TextField label="Config file path (.vless, .conf, .ovpn)" value={filePath}
           onChange={(event) => setFilePath(event.target.value)} />
         <Action disabled={!!busy || !filePath.trim()} onClick={async () => {

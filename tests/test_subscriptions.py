@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from py_modules.amnezia_decky.core import ProfileManager, RuntimeState
-from py_modules.amnezia_decky.subscriptions import load_subscriptions, parse_feed, subscription_host
+from py_modules.amnezia_decky.subscriptions import fetch_feed, load_subscriptions, parse_feed, subscription_host
+from urllib.error import HTTPError
 
 LINK = "vless://11111111-1111-4111-8111-111111111111@example.org:443?security=tls"
 URL = "https://example.org/feed?token=private-test-token"
@@ -35,6 +36,29 @@ class SubscriptionTests(unittest.TestCase):
             parse_feed(b"<html>Failed</html>", {}, "id")
         with self.assertRaises(ValueError):
             subscription_host(URL.replace("https:", "http:"))
+
+    def test_base64_with_url_metadata_and_bom(self):
+        body = "#profile-web-page-url: https://example.org\n#profile-update-interval: 12\n"
+        body += base64.b64encode(f"{LINK}#Paris".encode()).decode()
+        locations, hours, skipped = parse_feed(body.encode("utf-8-sig"), {}, "id")
+        self.assertEqual((locations[0].name, hours, skipped), ("Paris", 12, 0))
+
+    def test_import_error_distinguishes_response_formats(self):
+        for body, message in (
+            (b"<!doctype html>", "returned a web page"),
+            (b'{"outbounds":[]}', "configuration file"),
+            (b"vmess://abc", "contains no VLESS links"),
+            (f"{LINK}&type=invalid".encode(), "Unsupported VLESS transport"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                parse_feed(body, {}, "id")
+
+    def test_http_failure_reports_status_without_logging_url(self):
+        with patch("py_modules.amnezia_decky.subscriptions.build_opener") as opener:
+            opener.return_value.open.side_effect = HTTPError(URL, 403, URL, {}, None)
+            with self.assertRaisesRegex(ValueError, "HTTP 403") as error:
+                fetch_feed(URL, "id")
+        self.assertNotIn(URL, str(error.exception))
 
     def test_refresh_failure_preserves_locations_and_secrets(self):
         with patch("py_modules.amnezia_decky.core.fetch_feed",
