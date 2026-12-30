@@ -1,4 +1,6 @@
 import base64
+import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -7,8 +9,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from py_modules.amnezia_decky.core import ProfileManager, RuntimeState
-from py_modules.amnezia_decky.subscriptions import fetch_feed, load_subscriptions, parse_feed, subscription_host
-from urllib.error import HTTPError
+from py_modules.amnezia_decky.subscriptions import (
+    fetch_feed, load_subscriptions, parse_feed, subscription_host, subscription_tls_context,
+)
+from urllib.error import HTTPError, URLError
 
 LINK = "vless://11111111-1111-4111-8111-111111111111@example.org:443?security=tls"
 URL = "https://example.org/feed?token=private-test-token"
@@ -59,6 +63,25 @@ class SubscriptionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "HTTP 403") as error:
                 fetch_feed(URL, "id")
         self.assertNotIn(URL, str(error.exception))
+
+    def test_https_uses_system_ca_bundle_when_present(self):
+        module = "py_modules.amnezia_decky.subscriptions"
+        with patch(f"{module}.SYSTEM_CA_BUNDLE") as bundle, patch(f"{module}.ssl.create_default_context") as context:
+            bundle.is_file.return_value = True
+            self.assertIs(subscription_tls_context(), context.return_value)
+            context.assert_called_once_with(cafile=str(bundle))
+
+    def test_download_errors_are_specific_and_do_not_include_credentials(self):
+        for reason, message in (
+            (ssl.SSLCertVerificationError(URL), "TLS certificate verification failed"),
+            (socket.gaierror(URL), "DNS could not resolve"),
+            (TimeoutError(URL), "did not respond in time"),
+        ):
+            with self.subTest(message=message), patch("py_modules.amnezia_decky.subscriptions.build_opener") as opener:
+                opener.return_value.open.side_effect = URLError(reason)
+                with self.assertRaisesRegex(ValueError, message) as error:
+                    fetch_feed(URL, "id")
+                self.assertNotIn(URL, str(error.exception))
 
     def test_refresh_failure_preserves_locations_and_secrets(self):
         with patch("py_modules.amnezia_decky.core.fetch_feed",

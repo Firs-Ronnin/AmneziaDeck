@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import http.client
 import json
 import os
+import socket
+import ssl
 import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from .xray import parse_link
 
@@ -20,6 +23,36 @@ MAX_HOURS = 720
 MAX_BYTES = 2 * 1024 * 1024
 MAX_LOCATIONS = 1000
 RETRY_SECONDS = 15 * 60
+SYSTEM_CA_BUNDLE = Path("/etc/ssl/certs/ca-certificates.crt")
+
+
+def subscription_tls_context() -> ssl.SSLContext:
+    if SYSTEM_CA_BUNDLE.is_file():
+        return ssl.create_default_context(cafile=str(SYSTEM_CA_BUNDLE))
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def download_error(error: Exception) -> str:
+    reason = error.reason if isinstance(error, URLError) else error
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return "TLS certificate verification failed. Check the Steam Deck date and the provider's certificate."
+    if isinstance(reason, ssl.SSLError):
+        return "The HTTPS connection failed during TLS negotiation."
+    if isinstance(reason, socket.gaierror):
+        return "DNS could not resolve the subscription server."
+    if isinstance(reason, TimeoutError):
+        return "The subscription server did not respond in time."
+    if isinstance(reason, ConnectionRefusedError):
+        return "The subscription server refused the connection."
+    if isinstance(reason, ConnectionResetError):
+        return "The connection to the subscription server was reset."
+    if isinstance(reason, OSError) and reason.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH):
+        return "The subscription server is unreachable from this network."
+    return "Could not download the subscription. Check its URL and network."
 
 
 def subscription_host(url: str) -> str:
@@ -164,8 +197,12 @@ def fetch_feed(url: str, subscription_id: str) -> tuple[list[Location], int | No
     subscription_host(url)
     deadline = time.monotonic() + 20
     try:
+        context = subscription_tls_context()
+    except OSError:
+        raise ValueError("Could not load trusted certificates for HTTPS on this device.") from None
+    try:
         request = Request(url, headers={"User-Agent": "AmneziaDecky/1.0", "Accept": "text/plain, */*"})
-        with build_opener(HTTPSRedirect()).open(request, timeout=8) as response:
+        with build_opener(HTTPSRedirect(), HTTPSHandler(context=context)).open(request, timeout=8) as response:
             payload = bytearray()
             while True:
                 if time.monotonic() >= deadline:
@@ -183,8 +220,8 @@ def fetch_feed(url: str, subscription_id: str) -> tuple[list[Location], int | No
         raise ValueError(f"The subscription server returned HTTP {status}. Check the link with your provider.") from None
     except SubscriptionResponseError:
         raise
-    except (OSError, ValueError, http.client.HTTPException):
-        raise ValueError("Could not download the subscription. Check its URL and network.") from None
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        raise ValueError(download_error(exc)) from None
     return parse_feed(bytes(payload), headers, subscription_id)
 
 
