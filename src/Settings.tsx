@@ -1,0 +1,179 @@
+import { ButtonItem, ConfirmModal, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, Field, SidebarNavigation, TextField, showModal } from "@decky/ui";
+import type { ReactNode } from "react";
+import { useState } from "react";
+import { FaInfoCircle, FaList, FaPlus, FaSyncAlt } from "react-icons/fa";
+import {
+  addSubscription, deleteProfile, deleteSubscription, importFile, refreshSubscription, saveProfile, setIntervalHours, useBackend,
+} from "./backend";
+import type { Run, Subscription } from "./backend";
+
+export const settingsRoute = "/amnezia-decky/settings";
+
+function Action({ children, onClick, disabled }: {
+  children: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return <ButtonItem layout="below" disabled={disabled} onClick={onClick}>{children}</ButtonItem>;
+}
+
+function Page({ busy, error, children }: { busy: string; error: string; children: ReactNode }) {
+  return (
+    <DialogBody>
+      {(busy || error) && <div role={error ? "alert" : "status"}>{busy || error}</div>}
+      {children}
+    </DialogBody>
+  );
+}
+
+function confirmRemoval(name: string, remove: () => void) {
+  showModal(
+    <ConfirmModal strTitle="Remove saved item" strDescription={name}
+      strOKButtonText="Remove" bDestructiveWarning onOK={remove} />,
+  );
+}
+
+function AddPage() {
+  const { busy, error, run } = useBackend();
+  const [input, setInput] = useState("");
+  const [name, setName] = useState("");
+  const [interval, setInterval] = useState("");
+  const [filePath, setFilePath] = useState("");
+  const isSubscription = /^https:/i.test(input.trim());
+
+  return (
+    <Page busy={busy} error={error}>
+      <DialogControlsSection>
+        <TextField label="Name (optional)" value={name} onChange={(event) => setName(event.target.value)} />
+      </DialogControlsSection>
+      <DialogControlsSection>
+        <DialogControlsSectionHeader>Link or subscription</DialogControlsSectionHeader>
+        <TextField label="VLESS link or HTTPS subscription URL" bIsPassword value={input}
+          onChange={(event) => setInput(event.target.value)} />
+        {isSubscription && (
+          <TextField label="Refresh interval (hours)" placeholder="Provider default"
+            value={interval} onChange={(event) => setInterval(event.target.value)} />
+        )}
+        <Action disabled={!!busy || !input.trim()} onClick={async () => {
+          const ok = await run(isSubscription ? "Importing subscription" : "Saving profile", () =>
+            isSubscription ? addSubscription(input, name, interval) : saveProfile(name, input, "auto"));
+          if (ok) {
+            setInput("");
+            setName("");
+            setInterval("");
+          }
+        }}>{isSubscription ? "Add subscription" : "Add profile"}</Action>
+      </DialogControlsSection>
+      <DialogControlsSection>
+        <DialogControlsSectionHeader>Config file</DialogControlsSectionHeader>
+        <TextField label="Config file path (.vless, .conf, .ovpn)" value={filePath}
+          onChange={(event) => setFilePath(event.target.value)} />
+        <Action disabled={!!busy || !filePath.trim()} onClick={async () => {
+          if (await run("Importing file", () => importFile(filePath.trim(), name, "auto"))) {
+            setFilePath("");
+            setName("");
+          }
+        }}>Import file</Action>
+      </DialogControlsSection>
+    </Page>
+  );
+}
+
+function SubscriptionSettings({ item, busy, run }: { item: Subscription; busy: boolean; run: Run }) {
+  const saved = item.hours?.toString() ?? "";
+  const [hours, setHours] = useState(saved);
+  return (
+    <>
+      <Field focusable label={`${item.count} locations · Every ${item.effective_hours} h`}
+        description={
+          <>
+            {item.skipped > 0 && <div>{item.skipped} unsupported entries skipped</div>}
+            {item.error && <div>{item.error}</div>}
+            <div>Next attempt: {new Date(item.next_refresh * 1000).toLocaleString()}</div>
+          </>
+        } />
+      <TextField label="Refresh interval (hours)" placeholder={item.provider_hours?.toString() ?? "24"}
+        description="Leave blank to follow the provider." value={hours}
+        onChange={(event) => setHours(event.target.value)} />
+      <Action disabled={busy || hours === saved}
+        onClick={() => void run("Saving interval", () => setIntervalHours(item.id, hours))}>
+        Save interval
+      </Action>
+      <Action disabled={busy} onClick={() => void run("Updating subscription", () => refreshSubscription(item.id))}>
+        Update now
+      </Action>
+      <Action disabled={busy} onClick={() => confirmRemoval(item.name, () => {
+        void run("Removing subscription", () => deleteSubscription(item.id));
+      })}>Remove subscription</Action>
+    </>
+  );
+}
+
+function SubscriptionsPage() {
+  const { status, busy, error, run } = useBackend();
+  const [selectedId, setSelectedId] = useState("");
+  const subscriptions = status?.subscriptions ?? [];
+  const selected = subscriptions.find((item) => item.id === selectedId) ?? subscriptions[0];
+
+  return (
+    <Page busy={busy} error={error}>
+      {selected ? (
+        <DialogControlsSection>
+          <DropdownItem label="Subscription" selectedOption={selected.id} disabled={!!busy}
+            rgOptions={subscriptions.map((item) => ({ data: item.id, label: item.name }))}
+            onChange={({ data }) => setSelectedId(data)} />
+          <SubscriptionSettings key={selected.id} item={selected} busy={!!busy} run={run} />
+        </DialogControlsSection>
+      ) : <Field focusable label={status ? "No subscriptions" : "Loading"} />}
+    </Page>
+  );
+}
+
+function ProfilesPage() {
+  const { status, busy, error, run } = useBackend();
+  const profiles = (status?.profiles ?? []).filter((profile) => !profile.subscription_id);
+
+  return (
+    <Page busy={busy} error={error}>
+      {profiles.map((profile) => (
+        <ButtonItem key={profile.id} label={profile.name} disabled={!!busy}
+          description={`${profile.kind}${profile.kind === "amneziawg" ? " (unsupported)" : ""}${profile.active ? " · Active" : ""}`}
+          onClick={() => confirmRemoval(profile.name, () => {
+            void run("Removing profile", () => deleteProfile(profile.id));
+          })}>Remove</ButtonItem>
+      ))}
+      {!profiles.length && <Field focusable label={status ? "No manually added profiles" : "Loading"} />}
+    </Page>
+  );
+}
+
+function DiagnosticsPage() {
+  const { status, busy, error } = useBackend();
+  // Focusable rows let the gamepad scroll through long output.
+  return (
+    <Page busy={busy} error={error}>
+      {!status && <Field focusable label="Loading" />}
+      {Object.entries(status?.capabilities ?? {}).map(([key, path]) => (
+        <Field key={key} focusable label={key}>{path ? "Available" : "Missing"}</Field>
+      ))}
+      {status?.last_handshake && <Field focusable label="Latest handshake">{status.last_handshake}</Field>}
+      {status?.notes.map((note) => <Field key={note} focusable description={note} />)}
+      {status?.last_error && <Field focusable label="Last error" description={status.last_error} />}
+      {status?.last_output && (
+        <Field focusable label="Last output"
+          description={<pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{status.last_output}</pre>} />
+      )}
+    </Page>
+  );
+}
+
+const pages = [
+  { title: "Add", icon: <FaPlus />, content: <AddPage />, route: `${settingsRoute}/add` },
+  { title: "Subscriptions", icon: <FaSyncAlt />, content: <SubscriptionsPage />, route: `${settingsRoute}/subscriptions` },
+  { title: "Profiles", icon: <FaList />, content: <ProfilesPage />, route: `${settingsRoute}/profiles` },
+  { title: "Diagnostics", icon: <FaInfoCircle />, content: <DiagnosticsPage />, route: `${settingsRoute}/diagnostics` },
+];
+
+export function Settings() {
+  return <SidebarNavigation title="Amnezia Decky" showTitle pages={pages} />;
+}
