@@ -1,11 +1,12 @@
 import { ButtonItem, ConfirmModal, DialogBody, DialogControlsSection, DialogControlsSectionHeader, DropdownItem, Field, SidebarNavigation, TextField, showModal } from "@decky/ui";
 import type { ReactNode } from "react";
-import { useState } from "react";
-import { FaInfoCircle, FaList, FaPlus, FaSyncAlt } from "react-icons/fa";
+import { useEffect, useState } from "react";
+import { FaDownload, FaInfoCircle, FaList, FaPlus, FaSyncAlt } from "react-icons/fa";
 import {
-  addSubscription, deleteProfile, deleteSubscription, importFile, refreshSubscription, saveProfile, setIntervalHours, useBackend,
+  addSubscription, checkUpdate, deleteProfile, deleteSubscription, importFile, installUpdate, refreshSubscription, saveProfile,
+  setIntervalHours, useBackend,
 } from "./backend";
-import type { Run, Subscription } from "./backend";
+import type { Run, Subscription, UpdateCheck } from "./backend";
 
 export const settingsRoute = "/owltun/settings";
 
@@ -167,11 +168,55 @@ function DiagnosticsPage() {
   );
 }
 
+function UpdatesPage() {
+  const [result, setResult] = useState<UpdateCheck | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  const attempt = async (label: string, failure: string, action: () => Promise<void>) => {
+    setBusy(label);
+    setError("");
+    try {
+      await action();
+    } catch {
+      setError(failure);
+    } finally {
+      setBusy("");
+    }
+  };
+  const check = () => attempt("Checking for updates", "Backend unavailable.", async () => {
+    const next = await checkUpdate();
+    setResult(next);
+    setError(next.error ?? "");
+  });
+  useEffect(() => void check(), []);
+
+  const update = result?.update;
+  return (
+    <Page busy={busy} error={error}>
+      <Field focusable label="Installed version">{result?.current || "Unknown"}</Field>
+      {result && !result.error && !update && <Field focusable label="No newer release available" />}
+      {update && (
+        <>
+          <Field focusable label="New version"
+            description="Updating disconnects the VPN. Profiles and subscriptions are kept.">{update.version}</Field>
+          <Action disabled={!!busy} onClick={() => void attempt("Opening Decky installer",
+            "Decky could not start the update. Install the ZIP from GitHub manually.", () => installUpdate(update))}>
+            Update to {update.version}
+          </Action>
+        </>
+      )}
+      <Action disabled={!!busy} onClick={() => void check()}>Check again</Action>
+    </Page>
+  );
+}
+
 const pages = [
   { title: "Add", icon: <FaPlus />, content: <AddPage />, route: `${settingsRoute}/add` },
   { title: "Subscriptions", icon: <FaSyncAlt />, content: <SubscriptionsPage />, route: `${settingsRoute}/subscriptions` },
   { title: "Profiles", icon: <FaList />, content: <ProfilesPage />, route: `${settingsRoute}/profiles` },
   { title: "Diagnostics", icon: <FaInfoCircle />, content: <DiagnosticsPage />, route: `${settingsRoute}/diagnostics` },
+  { title: "Updates", icon: <FaDownload />, content: <UpdatesPage />, route: `${settingsRoute}/updates` },
 ];
 
 export function Settings() {

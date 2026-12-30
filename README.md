@@ -27,7 +27,11 @@ Xray-core is included in the plugin ZIP. The WireGuard and OpenVPN tools are not
 2. Install the ZIP through Decky Loader.
 3. Open OwlTun and press the gear button in its header. Check your system under **Diagnostics**.
 
-Disconnect the active tunnel before updating the plugin.
+### Updating
+
+Open **Updates** in settings and press **Update to …**. OwlTun checks the latest stable release on GitHub, and Decky asks for confirmation, verifies the SHA-256 and installs it. Updating disconnects the VPN. Profiles and subscriptions are kept. Pre-releases are not offered.
+
+You can also install a newer ZIP manually. Disconnect the active tunnel first.
 
 ## Usage
 

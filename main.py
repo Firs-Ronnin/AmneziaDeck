@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -18,6 +19,7 @@ except ImportError:  # pragma: no cover - only used outside Decky during local c
     decky = None
 
 from owltun import ProfileManager
+from owltun.updates import fetch_latest_release, find_update
 
 
 def _get_logger() -> logging.Logger:
@@ -162,6 +164,20 @@ class Plugin:
             self.logger.exception("Failed to get plugin status.")
             self._init_error = str(exc)
             return self._fallback_status(str(exc))
+
+    async def check_update(self) -> dict:
+        result = {"current": "", "update": None, "error": None}
+        try:
+            package = json.loads((ROOT_DIR / "package.json").read_text(encoding="utf-8"))
+            result["current"] = package["version"]
+            release = await asyncio.to_thread(fetch_latest_release)
+            result["update"] = find_update(result["current"], release)
+        except ValueError as exc:
+            result["error"] = str(exc)
+        except Exception:
+            self.logger.exception("Update check failed.")
+            result["error"] = "Could not check for updates."
+        return result
 
     async def save_profile(self, name: str, config_text: str, kind_hint: str = "auto") -> dict:
         return await self._run_manager_action("save_profile", name, config_text, kind_hint)

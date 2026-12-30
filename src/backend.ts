@@ -42,6 +42,12 @@ export interface Result {
   status: Status;
 }
 
+export interface UpdateCheck {
+  current: string;
+  update: { version: string; url: string; hash: string } | null;
+  error: string | null;
+}
+
 export type Run = (label: string, action: () => Promise<Result>) => Promise<boolean>;
 
 const getStatus = callable<[], Status>("get_status");
@@ -54,6 +60,18 @@ export const addSubscription = callable<[string, string, string], Result>("add_s
 export const refreshSubscription = callable<[string], Result>("refresh_subscription");
 export const setIntervalHours = callable<[string, string], Result>("set_subscription_interval");
 export const deleteSubscription = callable<[string], Result>("delete_subscription");
+
+export const checkUpdate = callable<[], UpdateCheck>("check_update");
+
+// The same internal call the Decky store uses. Decky asks for confirmation, then verifies the hash.
+// It is not part of @decky/api, so a future Decky release may change it.
+export async function installUpdate({ version, url, hash }: NonNullable<UpdateCheck["update"]>) {
+  const updateType = 2;
+  const { DeckyBackend } = window as unknown as {
+    DeckyBackend: { call(route: string, ...args: unknown[]): Promise<void> };
+  };
+  await DeckyBackend.call("utilities/install_plugin", url, "OwlTun", version, hash, updateType);
+}
 
 // Shown until the first poll when the user moves between the panel and settings pages.
 let lastStatus: Status | null = null;
