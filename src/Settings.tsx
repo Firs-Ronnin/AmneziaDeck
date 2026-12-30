@@ -93,9 +93,12 @@ function SubscriptionSettings({ item, busy, run }: { item: Subscription; busy: b
             <div>Next attempt: {new Date(item.next_refresh * 1000).toLocaleString()}</div>
           </>
         } />
-      <TextField label="Refresh interval (hours)" placeholder={item.provider_hours?.toString() ?? "24"}
-        description="Leave blank to follow the provider." value={hours}
-        onChange={(event) => setHours(event.target.value)} />
+      {/* Field reserves its own row. A bare TextField overlaps the text above it. */}
+      <Field label="Refresh interval (hours)" description="Leave blank to follow the provider."
+        childrenLayout="below" childrenContainerWidth="max">
+        <TextField aria-label="Refresh interval (hours)" placeholder={item.provider_hours?.toString() ?? "24"}
+          value={hours} onChange={(event) => setHours(event.target.value)} />
+      </Field>
       <Action disabled={busy || hours === saved}
         onClick={() => void run("Saving interval", () => setIntervalHours(item.id, hours))}>
         Save interval
