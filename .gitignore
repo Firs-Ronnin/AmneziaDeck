@@ -11,6 +11,7 @@ __pycache__/
 build/
 develop-eggs/
 dist/
+/release
 downloads/
 eggs/
 .eggs/
@@ -295,3 +296,6 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+
+.idea

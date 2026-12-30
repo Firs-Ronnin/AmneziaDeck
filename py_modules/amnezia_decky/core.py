@@ -532,6 +532,29 @@ class ProfileManager:
 
         return env
 
+    def _build_amneziawg_command_env(self) -> dict[str, str]:
+        env = self._build_command_env()
+        amneziawg_go = shutil.which("amneziawg-go", path=env.get("PATH"))
+        if amneziawg_go:
+            env["WG_QUICK_USERSPACE_IMPLEMENTATION"] = amneziawg_go
+        return env
+
+    def _format_amneziawg_protocol_error(self, output: str) -> str:
+        lowered = output.lower()
+        if "unknown device type" not in lowered and "protocol not supported" not in lowered:
+            return output
+
+        return "\n\n".join(
+            [
+                output,
+                (
+                    "AmneziaWG kernel backend is not available on this Steam Deck. "
+                    "Install or bundle amneziawg-go so awg-quick can fall back to "
+                    "userspace via WG_QUICK_USERSPACE_IMPLEMENTATION."
+                ),
+            ]
+        )
+
     def get_status(self) -> dict[str, Any]:
         with self._lock:
             profiles = self._load_profiles()
@@ -758,7 +781,11 @@ class ProfileManager:
 
         if profile.kind == "amneziawg":
             self._require_binary("awg-quick")
-            result = self._run_command(["awg-quick", "up", profile.config_path])
+            env = self._build_amneziawg_command_env()
+            try:
+                result = self._run_command(["awg-quick", "up", profile.config_path], env=env)
+            except RuntimeError as exc:
+                raise RuntimeError(self._format_amneziawg_protocol_error(str(exc))) from exc
             return self._format_output(result)
 
         raise RuntimeError(f"Тип профиля '{profile.kind}' не поддерживается.")
@@ -790,7 +817,11 @@ class ProfileManager:
 
         if profile.kind == "amneziawg":
             self._require_binary("awg-quick")
-            result = self._run_command(["awg-quick", "down", profile.config_path], allow_missing=True)
+            result = self._run_command(
+                ["awg-quick", "down", profile.config_path],
+                allow_missing=True,
+                env=self._build_amneziawg_command_env(),
+            )
             return self._format_output(result)
 
         return "Профиль уже отключён."
@@ -857,6 +888,7 @@ class ProfileManager:
             "wg_quick": shutil.which("wg-quick"),
             "awg": shutil.which("awg"),
             "awg_quick": shutil.which("awg-quick"),
+            "amneziawg_go": shutil.which("amneziawg-go"),
             "openvpn": shutil.which("openvpn"),
         }
 
@@ -875,6 +907,12 @@ class ProfileManager:
             notes.append(
                 "Для AmneziaWG нужен awg-quick из amneziawg-tools "
                 "и рабочий userspace/backend AmneziaWG."
+            )
+
+        if any(profile.kind == "amneziawg" for profile in profiles) and not capabilities["amneziawg_go"]:
+            notes.append(
+                "Если awg-quick пишет Unknown device type или Protocol not supported, "
+                "поставьте amneziawg-go для userspace fallback на Steam Deck."
             )
 
         if any(profile.kind == "wireguard" for profile in profiles) and not capabilities["wg_quick"]:
@@ -967,6 +1005,7 @@ class ProfileManager:
         self,
         command: list[str],
         allow_missing: bool = False,
+        env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.logger.info("Running command: %s", " ".join(command))
         result = subprocess.run(
@@ -974,7 +1013,7 @@ class ProfileManager:
             capture_output=True,
             text=True,
             check=False,
-            env=self._build_command_env(),
+            env=env or self._build_command_env(),
         )
 
         if result.returncode != 0:

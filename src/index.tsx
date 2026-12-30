@@ -1,7 +1,7 @@
 import { callable, definePlugin, toaster } from "@decky/api";
 import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
-import type { CSSProperties, ChangeEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, ChangeEvent, ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { FaShieldAlt } from "react-icons/fa";
 
 type ProfileKind = "amneziawg" | "wireguard" | "openvpn";
@@ -67,22 +67,60 @@ const formControlStyle: CSSProperties = {
   marginBottom: "10px",
 };
 
-const buttonRowStyle: CSSProperties = {
-  display: "flex",
-  gap: "8px",
-  flexWrap: "wrap",
-  marginTop: "8px",
-};
-
-const actionButtonStyle = (danger = false): CSSProperties => ({
+const actionButtonStyle = (danger = false, disabled = false): CSSProperties => ({
   border: "none",
   borderRadius: "999px",
   padding: "8px 14px",
   background: danger ? "#912f2f" : "#1d5f74",
   color: "#ffffff",
-  cursor: "pointer",
+  cursor: disabled ? "default" : "pointer",
   fontWeight: 600,
+  opacity: disabled ? 0.55 : 1,
 });
+
+const PRIMARY_PROFILE_STORAGE_KEY = "amnezia-decky-primary-profile-id";
+
+interface ActionPillProps {
+  children: ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+}
+
+function ActionPill({ children, danger = false, disabled = false }: ActionPillProps) {
+  return (
+    <span aria-disabled={disabled} style={actionButtonStyle(danger, disabled)}>
+      {children}
+    </span>
+  );
+}
+
+interface CollapsiblePanelSectionProps {
+  children: ReactNode;
+  expanded: boolean;
+  onToggle: () => void;
+  summary?: string;
+  title: string;
+}
+
+function CollapsiblePanelSection({
+  children,
+  expanded,
+  onToggle,
+  summary,
+  title,
+}: CollapsiblePanelSectionProps) {
+  return (
+    <PanelSection title={title}>
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={onToggle}>
+          {expanded ? "Collapse" : "Expand"} {title}
+          {summary ? ` · ${summary}` : ""}
+        </ButtonItem>
+      </PanelSectionRow>
+      {expanded ? children : null}
+    </PanelSection>
+  );
+}
 
 function describeCapability(pathValue: string | null): string {
   return pathValue ? `found: ${pathValue}` : "missing";
@@ -104,6 +142,12 @@ function Content() {
   const [configText, setConfigText] = useState<string>("");
   const [configPath, setConfigPath] = useState<string>("");
   const [pluginError, setPluginError] = useState<string>("");
+  const [importExpanded, setImportExpanded] = useState<boolean>(false);
+  const [environmentExpanded, setEnvironmentExpanded] = useState<boolean>(false);
+  const [notesExpanded, setNotesExpanded] = useState<boolean>(false);
+  const [primaryProfileId, setPrimaryProfileId] = useState<string>(() =>
+    window.localStorage.getItem(PRIMARY_PROFILE_STORAGE_KEY) ?? "",
+  );
   const backgroundErrorRef = useRef<string>("");
 
   const loadStatus = async (notifyOnError = false) => {
@@ -156,6 +200,24 @@ function Content() {
     };
   }, []);
 
+  useEffect(() => {
+    if (primaryProfileId) {
+      window.localStorage.setItem(PRIMARY_PROFILE_STORAGE_KEY, primaryProfileId);
+    } else {
+      window.localStorage.removeItem(PRIMARY_PROFILE_STORAGE_KEY);
+    }
+  }, [primaryProfileId]);
+
+  useEffect(() => {
+    if (!primaryProfileId || !status) {
+      return;
+    }
+
+    if (!status.profiles.some((profile) => profile.id === primaryProfileId)) {
+      setPrimaryProfileId("");
+    }
+  }, [primaryProfileId, status]);
+
   const runAction = async (label: string, action: () => Promise<ActionResult>) => {
     setBusyLabel(label);
     try {
@@ -202,6 +264,26 @@ function Content() {
     }
   };
 
+  const primaryProfile =
+    status?.profiles.find((profile) => profile.id === primaryProfileId) ?? null;
+
+  const onTogglePrimaryProfile = async () => {
+    if (!primaryProfile) {
+      toaster.toast({
+        title: "Amnezia Decky",
+        body: "Choose a primary profile first.",
+      });
+      return;
+    }
+
+    if (primaryProfile.active) {
+      await runAction("Disconnecting primary profile", () => disconnectActive());
+      return;
+    }
+
+    await runAction("Connecting primary profile", () => connectProfile(primaryProfile.id));
+  };
+
   return (
     <>
       <PanelSection title="Connection">
@@ -225,16 +307,19 @@ function Content() {
           </div>
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => void loadStatus(true)}>
-            Refresh status
+          <ButtonItem
+            layout="below"
+            disabled={!primaryProfile || busyLabel.length > 0}
+            onClick={() => void onTogglePrimaryProfile()}
+          >
+            {primaryProfile
+              ? `${primaryProfile.active ? "Disconnect" : "Connect"} primary: ${primaryProfile.name}`
+              : "Choose a primary profile for quick toggle"}
           </ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            onClick={() => void runAction("Disconnecting", () => disconnectActive())}
-          >
-            Disconnect active profile
+          <ButtonItem layout="below" onClick={() => void loadStatus(true)}>
+            Refresh status
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
@@ -242,37 +327,53 @@ function Content() {
       <PanelSection title="Saved Profiles">
         {status?.profiles.length ? (
           status.profiles.map((profile) => (
-            <PanelSectionRow key={profile.id}>
-              <div style={cardStyle}>
-                <div>
-                  <strong>{profile.name}</strong>
+            <Fragment key={profile.id}>
+              <PanelSectionRow>
+                <div style={cardStyle}>
+                  <div>
+                    <strong>{profile.name}</strong>
+                  </div>
+                  <div>Type: {profile.kind}</div>
+                  <div>Interface: {profile.interface_name}</div>
+                  <div>Config: {profile.config_path}</div>
+                  <div>{profile.active ? "Currently active" : "Inactive"}</div>
+                  <div>
+                    {primaryProfileId === profile.id ? "Primary profile" : "Not primary"}
+                  </div>
                 </div>
-                <div>Type: {profile.kind}</div>
-                <div>Interface: {profile.interface_name}</div>
-                <div>Config: {profile.config_path}</div>
-                <div>{profile.active ? "Currently active" : "Inactive"}</div>
-                <div style={buttonRowStyle}>
-                  <button
-                    style={actionButtonStyle()}
-                    disabled={busyLabel.length > 0}
-                    onClick={() =>
-                      void runAction("Connecting", () => connectProfile(profile.id))
-                    }
-                  >
-                    Connect
-                  </button>
-                  <button
-                    style={actionButtonStyle(true)}
-                    disabled={busyLabel.length > 0}
-                    onClick={() =>
-                      void runAction("Deleting", () => deleteProfile(profile.id))
-                    }
-                  >
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  disabled={busyLabel.length > 0}
+                  onClick={() => void runAction("Connecting", () => connectProfile(profile.id))}
+                >
+                  <ActionPill disabled={busyLabel.length > 0}>Connect</ActionPill>
+                </ButtonItem>
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  disabled={primaryProfileId === profile.id || busyLabel.length > 0}
+                  onClick={() => setPrimaryProfileId(profile.id)}
+                >
+                  <ActionPill disabled={primaryProfileId === profile.id || busyLabel.length > 0}>
+                    {primaryProfileId === profile.id ? "Primary selected" : "Make primary"}
+                  </ActionPill>
+                </ButtonItem>
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  disabled={busyLabel.length > 0}
+                  onClick={() => void runAction("Deleting", () => deleteProfile(profile.id))}
+                >
+                  <ActionPill danger disabled={busyLabel.length > 0}>
                     Delete
-                  </button>
-                </div>
-              </div>
-            </PanelSectionRow>
+                  </ActionPill>
+                </ButtonItem>
+              </PanelSectionRow>
+            </Fragment>
           ))
         ) : (
           <PanelSectionRow>
@@ -281,7 +382,11 @@ function Content() {
         )}
       </PanelSection>
 
-      <PanelSection title="Import Profile">
+      <CollapsiblePanelSection
+        title="Import Profile"
+        expanded={importExpanded}
+        onToggle={() => setImportExpanded((value) => !value)}
+      >
         <PanelSectionRow>
           <div style={cardStyle}>
             <div style={{ marginBottom: "10px" }}>
@@ -336,9 +441,13 @@ function Content() {
             </ButtonItem>
           </div>
         </PanelSectionRow>
-      </PanelSection>
+      </CollapsiblePanelSection>
 
-      <PanelSection title="Environment">
+      <CollapsiblePanelSection
+        title="Environment"
+        expanded={environmentExpanded}
+        onToggle={() => setEnvironmentExpanded((value) => !value)}
+      >
         <PanelSectionRow>
           <div style={cardStyle}>
             <div>ip: {describeCapability(status?.capabilities.ip ?? null)}</div>
@@ -348,12 +457,20 @@ function Content() {
             <div>
               awg-quick: {describeCapability(status?.capabilities.awg_quick ?? null)}
             </div>
+            <div>
+              amneziawg-go: {describeCapability(status?.capabilities.amneziawg_go ?? null)}
+            </div>
             <div>openvpn: {describeCapability(status?.capabilities.openvpn ?? null)}</div>
           </div>
         </PanelSectionRow>
-      </PanelSection>
+      </CollapsiblePanelSection>
 
-      <PanelSection title="Notes">
+      <CollapsiblePanelSection
+        title="Notes"
+        expanded={notesExpanded}
+        onToggle={() => setNotesExpanded((value) => !value)}
+        summary={`${(status?.notes ?? []).length} note${(status?.notes ?? []).length === 1 ? "" : "s"}`}
+      >
         {pluginError ? (
           <PanelSectionRow>
             <div style={cardStyle}>
@@ -388,7 +505,7 @@ function Content() {
             <div style={cardStyle}>Working: {busyLabel}</div>
           </PanelSectionRow>
         ) : null}
-      </PanelSection>
+      </CollapsiblePanelSection>
     </>
   );
 }
