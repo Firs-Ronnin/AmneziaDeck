@@ -4,13 +4,13 @@ import type { CSSProperties, ChangeEvent, ReactNode } from "react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { FaShieldAlt } from "react-icons/fa";
 
-type ProfileKind = "amneziawg" | "wireguard" | "openvpn";
+type ProfileKind = "vless" | "wireguard" | "openvpn";
 type KindHint = ProfileKind | "auto";
 
 interface ProfileSummary {
   id: string;
   name: string;
-  kind: ProfileKind;
+  kind: ProfileKind | "amneziawg";
   interface_name: string;
   config_path: string;
   created_at: string;
@@ -265,7 +265,7 @@ function Content() {
   };
 
   const primaryProfile =
-    status?.profiles.find((profile) => profile.id === primaryProfileId) ?? null;
+    status?.profiles.find((profile) => profile.id === primaryProfileId && profile.kind !== "amneziawg") ?? null;
 
   const onTogglePrimaryProfile = async () => {
     if (!primaryProfile) {
@@ -290,7 +290,7 @@ function Content() {
         <PanelSectionRow>
           <div style={cardStyle}>
             <div>
-              <strong>Status:</strong> {status?.connected ? "Connected" : "Disconnected"}
+              <strong>Status:</strong> {status?.active_profile_kind === "vless" ? "TUN active" : status?.connected ? "Connected" : "Disconnected"}
             </div>
             <div>
               <strong>Profile:</strong> {status?.active_profile_name ?? "None"}
@@ -333,7 +333,7 @@ function Content() {
                   <div>
                     <strong>{profile.name}</strong>
                   </div>
-                  <div>Type: {profile.kind}</div>
+                  <div>Type: {profile.kind === "amneziawg" ? "AmneziaWG (unsupported)" : profile.kind}</div>
                   <div>Interface: {profile.interface_name}</div>
                   <div>Config: {profile.config_path}</div>
                   <div>{profile.active ? "Currently active" : "Inactive"}</div>
@@ -345,19 +345,23 @@ function Content() {
               <PanelSectionRow>
                 <ButtonItem
                   layout="below"
-                  disabled={busyLabel.length > 0}
-                  onClick={() => void runAction("Connecting", () => connectProfile(profile.id))}
+                  disabled={busyLabel.length > 0 || profile.kind === "amneziawg"}
+                  onClick={() => void (profile.active
+                    ? runAction("Disconnecting", () => disconnectActive())
+                    : runAction("Connecting", () => connectProfile(profile.id)))}
                 >
-                  <ActionPill disabled={busyLabel.length > 0}>Connect</ActionPill>
+                  <ActionPill disabled={busyLabel.length > 0 || profile.kind === "amneziawg"}>
+                    {profile.active ? "Disconnect" : "Connect"}
+                  </ActionPill>
                 </ButtonItem>
               </PanelSectionRow>
               <PanelSectionRow>
                 <ButtonItem
                   layout="below"
-                  disabled={primaryProfileId === profile.id || busyLabel.length > 0}
+                  disabled={profile.kind === "amneziawg" || primaryProfileId === profile.id || busyLabel.length > 0}
                   onClick={() => setPrimaryProfileId(profile.id)}
                 >
-                  <ActionPill disabled={primaryProfileId === profile.id || busyLabel.length > 0}>
+                  <ActionPill disabled={profile.kind === "amneziawg" || primaryProfileId === profile.id || busyLabel.length > 0}>
                     {primaryProfileId === profile.id ? "Primary selected" : "Make primary"}
                   </ActionPill>
                 </ButtonItem>
@@ -390,11 +394,11 @@ function Content() {
         <PanelSectionRow>
           <div style={cardStyle}>
             <div style={{ marginBottom: "10px" }}>
-              Supports `.conf`, `.ovpn`, `.vpn`, and raw `vpn://` keys.
+              Supports vless:// links, .vless, .conf and .ovpn files.
             </div>
             <input
               aria-label="Profile name"
-              placeholder="Profile name (optional for vpn://)"
+              placeholder="Profile name (optional for VLESS)"
               style={formControlStyle}
               value={profileName}
               onChange={(event: ChangeEvent<HTMLInputElement>) =>
@@ -410,13 +414,13 @@ function Content() {
               }
             >
               <option value="auto">Auto detect</option>
-              <option value="amneziawg">AmneziaWG</option>
+              <option value="vless">VLESS</option>
               <option value="wireguard">WireGuard</option>
               <option value="openvpn">OpenVPN</option>
             </select>
             <input
               aria-label="Config file path"
-              placeholder="/home/deck/Downloads/amnezia_config.vpn"
+              placeholder="/home/deck/Downloads/profile.vless"
               style={formControlStyle}
               value={configPath}
               onChange={(event: ChangeEvent<HTMLInputElement>) =>
@@ -424,11 +428,11 @@ function Content() {
               }
             />
             <ButtonItem layout="below" onClick={() => void onImportFromPath()}>
-              Import from file path (.vpn/.conf/.ovpn)
+              Import from file path (.vless/.conf/.ovpn)
             </ButtonItem>
             <textarea
               aria-label="Config text"
-              placeholder="Paste .conf, .ovpn, .vpn contents, or vpn:// key here"
+              placeholder="Paste a vless:// link, .conf or .ovpn here"
               rows={10}
               style={formControlStyle}
               value={configText}
@@ -453,13 +457,9 @@ function Content() {
             <div>ip: {describeCapability(status?.capabilities.ip ?? null)}</div>
             <div>wg: {describeCapability(status?.capabilities.wg ?? null)}</div>
             <div>wg-quick: {describeCapability(status?.capabilities.wg_quick ?? null)}</div>
-            <div>awg: {describeCapability(status?.capabilities.awg ?? null)}</div>
-            <div>
-              awg-quick: {describeCapability(status?.capabilities.awg_quick ?? null)}
-            </div>
-            <div>
-              amneziawg-go: {describeCapability(status?.capabilities.amneziawg_go ?? null)}
-            </div>
+            <div>Xray: {status?.capabilities.xray ? "Bundled" : "Missing"}</div>
+            <div>TUN: {describeCapability(status?.capabilities.tun ?? null)}</div>
+            <div>resolvectl: {describeCapability(status?.capabilities.resolvectl ?? null)}</div>
             <div>openvpn: {describeCapability(status?.capabilities.openvpn ?? null)}</div>
           </div>
         </PanelSectionRow>

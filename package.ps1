@@ -138,6 +138,23 @@ foreach ($relativePath in $requiredFiles + $requiredDirectories) {
     Copy-ProjectItem -RelativePath $relativePath
 }
 
+$version = "26.12.22"
+$archivePath = Join-Path $resolvedOutputDir "Xray-linux-64.zip"
+$expected = "70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e"
+if (!(Test-Path -LiteralPath $archivePath) -or (Get-FileHash $archivePath).Hash -ne $expected) {
+    Invoke-WebRequest "https://github.com/XTLS/Xray-core/releases/download/v$version/Xray-linux-64.zip" -OutFile $archivePath
+}
+if ((Get-FileHash $archivePath).Hash -ne $expected) { throw "Xray SHA-256 mismatch" }
+$bin = Join-Path $pluginRoot "bin/linux-x86_64"
+New-Item -ItemType Directory -Force $bin | Out-Null
+$core = [System.IO.Compression.ZipFile]::OpenRead($archivePath)
+try {
+    foreach ($name in "xray", "LICENSE", "README.md") {
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($core.GetEntry($name), (Join-Path $bin $name))
+    }
+} finally {
+    $core.Dispose()
+}
 Write-Host "Creating zip archive..."
 $archive = [System.IO.Compression.ZipFile]::Open(
     $zipPath,

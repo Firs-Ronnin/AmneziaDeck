@@ -99,9 +99,14 @@ jobs:
           base="AmneziaDecky-$VERSION"
           mv AmneziaDecky.zip "$base.zip"
           unzip -t "$base.zip"
-          for file in main.py plugin.json dist/index.js py_modules/amnezia_decky/core.py; do
+          for file in main.py plugin.json dist/index.js py_modules/amnezia_decky/core.py py_modules/amnezia_decky/xray.py; do
             unzip -p "$base.zip" "AmneziaDecky/$file" | grep . >/dev/null
           done
+          unzip -p "$base.zip" AmneziaDecky/bin/linux-x86_64/xray > xray
+          chmod +x xray
+          cd ..
+          XRAY_TEST_BINARY="$PWD/deployment/xray" python -B -m unittest discover -s tests
+          cd deployment
           unzip -p "$base.zip" AmneziaDecky/package.json | jq -e --arg v "$VERSION" '.version == $v'
           git -C .. archive --format=zip --prefix=AmneziaDecky/ --output="deployment/$base-source.zip" HEAD -- . ':(exclude)release'
           sha256sum "$base.zip" "$base-source.zip" > "$base-SHA256SUMS.txt"

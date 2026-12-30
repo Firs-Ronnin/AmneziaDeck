@@ -143,6 +143,8 @@ class Plugin:
         await asyncio.to_thread(self._ensure_manager)
 
     async def _unload(self) -> None:
+        if self.manager is not None:
+            await asyncio.to_thread(self.manager.shutdown)
         _get_logger().info("Amnezia Decky backend unloading.")
 
     async def _uninstall(self) -> None:

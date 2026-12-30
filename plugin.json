@@ -8,10 +8,10 @@
   "publish": {
     "tags": [
       "vpn",
-      "amnezia",
+      "vless",
       "network"
     ],
-    "description": "Manage exported Amnezia VPN profiles from Steam Deck Game Mode.",
+    "description": "Manage VLESS, WireGuard and OpenVPN from Steam Deck Game Mode.",
     "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/decky-loader"
   }
 }
