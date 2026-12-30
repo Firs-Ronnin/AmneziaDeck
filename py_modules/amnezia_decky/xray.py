@@ -129,6 +129,9 @@ class Xray:
         self.interface = ""
 
     def start(self, path: str, interface: str, env: dict) -> str:
+        return self.start_link(Path(path).read_text(encoding="utf-8").strip(), interface, env)
+
+    def start_link(self, link: str, interface: str, env: dict) -> str:
         if not BINARY.is_file() or hashlib.sha256(BINARY.read_bytes()).hexdigest() != SHA256:
             raise RuntimeError("Missing or damaged Xray. Install the complete Decky ZIP.")
         if not os.access("/dev/net/tun", os.R_OK | os.W_OK):
@@ -137,7 +140,7 @@ class Xray:
             raise RuntimeError("Xray DNS requires systemd-resolved and resolvectl.")
         if not os.access(BINARY, os.X_OK):
             BINARY.chmod(0o755)
-        data = configuration(Path(path).read_text(encoding="utf-8").strip(), interface)
+        data = configuration(link, interface)
         command = [str(BINARY), "run", "-format", "json", "-c", "stdin:"]
         # Never pass credentials on the command line or return core output to Decky.
         options = dict(env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

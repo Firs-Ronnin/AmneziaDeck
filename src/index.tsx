@@ -1,523 +1,301 @@
 import { callable, definePlugin, toaster } from "@decky/api";
-import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
-import type { CSSProperties, ChangeEvent, ReactNode } from "react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { ButtonItem, ConfirmModal, DropdownItem, PanelSection, PanelSectionRow, TextField, showModal } from "@decky/ui";
+import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FaShieldAlt } from "react-icons/fa";
 
-type ProfileKind = "vless" | "wireguard" | "openvpn";
-type KindHint = ProfileKind | "auto";
-
-interface ProfileSummary {
+interface Profile {
   id: string;
   name: string;
-  kind: ProfileKind | "amneziawg";
-  interface_name: string;
-  config_path: string;
-  created_at: string;
-  updated_at: string;
+  kind: "vless" | "wireguard" | "openvpn" | "amneziawg";
   active: boolean;
+  subscription_id: string | null;
+  retired: boolean;
 }
 
-interface PluginStatus {
+interface Subscription {
+  id: string;
+  name: string;
+  hours: number | null;
+  provider_hours: number | null;
+  effective_hours: number;
+  updated_at: number | null;
+  next_refresh: number;
+  count: number;
+  skipped: number;
+  error: string | null;
+}
+
+interface Status {
   connected: boolean;
-  active_profile_id: string | null;
   active_profile_name: string | null;
-  active_profile_kind: ProfileKind | null;
-  connected_at: string | null;
+  active_profile_kind: Profile["kind"] | null;
   last_error: string | null;
   last_output: string | null;
   last_handshake: string | null;
-  profiles: ProfileSummary[];
+  profiles: Profile[];
+  subscriptions: Subscription[];
   capabilities: Record<string, string | null>;
   notes: string[];
 }
 
-interface ActionResult {
+interface Result {
   ok: boolean;
   message: string;
-  status: PluginStatus;
+  status: Status;
 }
 
-const getStatus = callable<[], PluginStatus>("get_status");
-const saveProfile = callable<[string, string, KindHint], ActionResult>("save_profile");
-const importProfileFromPath = callable<[string, string, KindHint], ActionResult>(
-  "import_profile_from_path",
-);
-const connectProfile = callable<[string], ActionResult>("connect_profile");
-const disconnectActive = callable<[], ActionResult>("disconnect_active");
-const deleteProfile = callable<[string], ActionResult>("delete_profile");
+const getStatus = callable<[], Status>("get_status");
+const connect = callable<[string], Result>("connect_profile");
+const disconnect = callable<[], Result>("disconnect_active");
+const saveProfile = callable<[string, string, "auto"], Result>("save_profile");
+const importFile = callable<[string, string, "auto"], Result>("import_profile_from_path");
+const deleteProfile = callable<[string], Result>("delete_profile");
+const addSubscription = callable<[string, string, string], Result>("add_subscription");
+const refreshSubscription = callable<[string], Result>("refresh_subscription");
+const setIntervalHours = callable<[string, string], Result>("set_subscription_interval");
+const deleteSubscription = callable<[string], Result>("delete_subscription");
+const storageKey = "amnezia-decky-primary-profile-id";
 
-const cardStyle: CSSProperties = {
-  width: "100%",
-  padding: "14px",
-  borderRadius: "10px",
-  background: "rgba(255, 255, 255, 0.05)",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  boxSizing: "border-box",
-};
-
-const formControlStyle: CSSProperties = {
-  width: "100%",
-  padding: "10px 12px",
-  borderRadius: "8px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  background: "rgba(0, 0, 0, 0.22)",
-  color: "inherit",
-  boxSizing: "border-box",
-  marginBottom: "10px",
-};
-
-const actionButtonStyle = (danger = false, disabled = false): CSSProperties => ({
-  border: "none",
-  borderRadius: "999px",
-  padding: "8px 14px",
-  background: danger ? "#912f2f" : "#1d5f74",
-  color: "#ffffff",
-  cursor: disabled ? "default" : "pointer",
-  fontWeight: 600,
-  opacity: disabled ? 0.55 : 1,
-});
-
-const PRIMARY_PROFILE_STORAGE_KEY = "amnezia-decky-primary-profile-id";
-
-interface ActionPillProps {
+function Action({ children, onClick, disabled }: {
   children: ReactNode;
-  danger?: boolean;
+  onClick: () => void;
   disabled?: boolean;
-}
-
-function ActionPill({ children, danger = false, disabled = false }: ActionPillProps) {
+}) {
   return (
-    <span aria-disabled={disabled} style={actionButtonStyle(danger, disabled)}>
-      {children}
-    </span>
+    <PanelSectionRow>
+      <ButtonItem layout="below" disabled={disabled} onClick={onClick}>{children}</ButtonItem>
+    </PanelSectionRow>
   );
 }
 
-interface CollapsiblePanelSectionProps {
-  children: ReactNode;
-  expanded: boolean;
-  onToggle: () => void;
-  summary?: string;
-  title: string;
-}
-
-function CollapsiblePanelSection({
-  children,
-  expanded,
-  onToggle,
-  summary,
-  title,
-}: CollapsiblePanelSectionProps) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
   return (
-    <PanelSection title={title}>
-      <PanelSectionRow>
-        <ButtonItem layout="below" onClick={onToggle}>
-          {expanded ? "Collapse" : "Expand"} {title}
-          {summary ? ` · ${summary}` : ""}
-        </ButtonItem>
-      </PanelSectionRow>
-      {expanded ? children : null}
+    <PanelSection>
+      <Action onClick={() => setOpen(!open)}>{open ? "Hide " : ""}{title}</Action>
+      {open && children}
     </PanelSection>
   );
 }
 
-function describeCapability(pathValue: string | null): string {
-  return pathValue ? `found: ${pathValue}` : "missing";
+function confirmRemoval(name: string, remove: () => void) {
+  showModal(
+    <ConfirmModal strTitle="Remove saved item" strDescription={name}
+      strOKButtonText="Remove" bDestructiveWarning onOK={remove} />,
+  );
 }
 
-function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return String(error);
+function SubscriptionSettings({ item, busy, run }: {
+  item: Subscription;
+  busy: boolean;
+  run: (label: string, action: () => Promise<Result>) => Promise<boolean>;
+}) {
+  const [hours, setHours] = useState(item.hours?.toString() ?? "");
+  return (
+    <>
+      <PanelSectionRow>
+        <div>
+          {item.count} locations · Every {item.effective_hours} h
+          {item.skipped > 0 && <div>{item.skipped} unsupported entries skipped</div>}
+          {item.error && <div>{item.error}</div>}
+          <div>Next attempt: {new Date(item.next_refresh * 1000).toLocaleString()}</div>
+        </div>
+      </PanelSectionRow>
+      <TextField label="Refresh interval (hours)" placeholder={item.provider_hours?.toString() ?? "24"}
+        description="Leave blank to follow the provider." value={hours}
+        onChange={(event) => setHours(event.target.value)} />
+      <Action disabled={busy || hours === (item.hours?.toString() ?? "")}
+        onClick={() => void run("Saving interval", () => setIntervalHours(item.id, hours))}>
+        Save interval
+      </Action>
+      <Action disabled={busy} onClick={() => void run("Updating subscription", () => refreshSubscription(item.id))}>
+        Update now
+      </Action>
+      <Action disabled={busy} onClick={() => confirmRemoval(item.name, () => {
+        void run("Removing subscription", () => deleteSubscription(item.id));
+      })}>Remove subscription</Action>
+    </>
+  );
 }
 
 function Content() {
-  const [status, setStatus] = useState<PluginStatus | null>(null);
-  const [busyLabel, setBusyLabel] = useState<string>("");
-  const [profileName, setProfileName] = useState<string>("");
-  const [profileKind, setProfileKind] = useState<KindHint>("auto");
-  const [configText, setConfigText] = useState<string>("");
-  const [configPath, setConfigPath] = useState<string>("");
-  const [pluginError, setPluginError] = useState<string>("");
-  const [importExpanded, setImportExpanded] = useState<boolean>(false);
-  const [environmentExpanded, setEnvironmentExpanded] = useState<boolean>(false);
-  const [notesExpanded, setNotesExpanded] = useState<boolean>(false);
-  const [primaryProfileId, setPrimaryProfileId] = useState<string>(() =>
-    window.localStorage.getItem(PRIMARY_PROFILE_STORAGE_KEY) ?? "",
-  );
-  const backgroundErrorRef = useRef<string>("");
-
-  const loadStatus = async (notifyOnError = false) => {
-    try {
-      const next = await getStatus();
-      setStatus(next);
-      setPluginError("");
-      backgroundErrorRef.current = "";
-      return next;
-    } catch (error) {
-      const message = getErrorMessage(error);
-      setPluginError(message);
-      if (notifyOnError || backgroundErrorRef.current !== message) {
-        toaster.toast({
-          title: "Amnezia Decky",
-          body: message,
-        });
-      }
-      backgroundErrorRef.current = message;
-      return null;
-    }
-  };
+  const [status, setStatus] = useState<Status | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [selectedId, setSelectedId] = useState(() => localStorage.getItem(storageKey) ?? "");
+  const [profileToRemove, setProfileToRemove] = useState("");
+  const [subscriptionId, setSubscriptionId] = useState("");
+  const [input, setInput] = useState("");
+  const [name, setName] = useState("");
+  const [interval, setInterval] = useState("");
+  const [filePath, setFilePath] = useState("");
+  const actionPending = useRef(false);
+  const revision = useRef(0);
 
   useEffect(() => {
     let disposed = false;
-
-    const refresh = async () => {
-      const next = await loadStatus(false);
-      if (!disposed && next) {
-        setStatus(next);
-      } else if (disposed) {
-        return;
-      }
-      if (!disposed && next === null) {
-        const message = backgroundErrorRef.current;
-        if (message) {
-          setPluginError(message);
+    let loading = false;
+    const poll = async () => {
+      if (loading || actionPending.current) return;
+      const before = revision.current;
+      loading = true;
+      try {
+        const next = await getStatus();
+        if (!disposed && before === revision.current) {
+          setStatus(next);
+          setError("");
         }
+      } catch {
+        if (!disposed && before === revision.current) setError("Backend unavailable.");
+      } finally {
+        loading = false;
       }
     };
-
-    void refresh();
-    const intervalId = window.setInterval(() => {
-      void refresh();
-    }, 5000);
-
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5000);
     return () => {
       disposed = true;
-      window.clearInterval(intervalId);
+      window.clearInterval(timer);
     };
   }, []);
 
-  useEffect(() => {
-    if (primaryProfileId) {
-      window.localStorage.setItem(PRIMARY_PROFILE_STORAGE_KEY, primaryProfileId);
-    } else {
-      window.localStorage.removeItem(PRIMARY_PROFILE_STORAGE_KEY);
-    }
-  }, [primaryProfileId]);
-
-  useEffect(() => {
-    if (!primaryProfileId || !status) {
-      return;
-    }
-
-    if (!status.profiles.some((profile) => profile.id === primaryProfileId)) {
-      setPrimaryProfileId("");
-    }
-  }, [primaryProfileId, status]);
-
-  const runAction = async (label: string, action: () => Promise<ActionResult>) => {
-    setBusyLabel(label);
+  const run = async (label: string, action: () => Promise<Result>) => {
+    if (actionPending.current) return false;
+    actionPending.current = true;
+    revision.current++;
+    setBusy(label);
     try {
       const result = await action();
       setStatus(result.status);
-      setPluginError(result.status.last_error ?? "");
-      toaster.toast({
-        title: result.ok ? "Amnezia Decky" : "Action failed",
-        body: result.message,
-      });
-      return result;
-    } catch (error) {
-      const message = getErrorMessage(error);
-      setPluginError(message);
-      toaster.toast({
-        title: "Amnezia Decky",
-        body: message,
-      });
-      throw error;
+      setError(result.ok ? "" : result.message);
+      toaster.toast({ title: "Amnezia Decky", body: result.message });
+      return result.ok;
+    } catch {
+      setError("Backend unavailable.");
+      return false;
     } finally {
-      setBusyLabel("");
+      actionPending.current = false;
+      setBusy("");
     }
   };
 
-  const onSaveFromText = async () => {
-    const result = await runAction("Saving profile", () =>
-      saveProfile(profileName, configText, profileKind),
-    );
-
-    if (result.ok) {
-      setProfileName("");
-      setConfigText("");
-    }
-  };
-
-  const onImportFromPath = async () => {
-    const result = await runAction("Importing file", () =>
-      importProfileFromPath(configPath, profileName, profileKind),
-    );
-
-    if (result.ok) {
-      setProfileName("");
-      setConfigPath("");
-    }
-  };
-
-  const primaryProfile =
-    status?.profiles.find((profile) => profile.id === primaryProfileId && profile.kind !== "amneziawg") ?? null;
-
-  const onTogglePrimaryProfile = async () => {
-    if (!primaryProfile) {
-      toaster.toast({
-        title: "Amnezia Decky",
-        body: "Choose a primary profile first.",
-      });
-      return;
-    }
-
-    if (primaryProfile.active) {
-      await runAction("Disconnecting primary profile", () => disconnectActive());
-      return;
-    }
-
-    await runAction("Connecting primary profile", () => connectProfile(primaryProfile.id));
-  };
+  const profiles = status?.profiles ?? [];
+  const subscriptions = status?.subscriptions ?? [];
+  const locations = profiles.filter((profile) => profile.kind !== "amneziawg" && !profile.retired);
+  const selected = locations.find((profile) => profile.id === selectedId) ?? locations[0];
+  const selectedSubscription = subscriptions.find((item) => item.id === subscriptionId) ?? subscriptions[0];
+  const manual = profiles.filter((profile) => !profile.subscription_id);
+  const remove = manual.find((profile) => profile.id === profileToRemove) ?? manual[0];
+  const isSubscription = /^https:/i.test(input.trim());
+  const locationOptions = locations.map((profile) => {
+    const source = subscriptions.find((item) => item.id === profile.subscription_id);
+    return { data: profile.id, label: source ? `${profile.name} · ${source.name}` : profile.name };
+  });
 
   return (
     <>
       <PanelSection title="Connection">
         <PanelSectionRow>
-          <div style={cardStyle}>
-            <div>
-              <strong>Status:</strong> {status?.active_profile_kind === "vless" ? "TUN active" : status?.connected ? "Connected" : "Disconnected"}
-            </div>
-            <div>
-              <strong>Profile:</strong> {status?.active_profile_name ?? "None"}
-            </div>
-            <div>
-              <strong>Type:</strong> {status?.active_profile_kind ?? "None"}
-            </div>
-            <div>
-              <strong>Connected at:</strong> {status?.connected_at ?? "n/a"}
-            </div>
-            <div>
-              <strong>Latest handshake:</strong> {status?.last_handshake ?? "n/a"}
-            </div>
+          <div role="status">
+            {busy || (status?.connected
+              ? `${status.active_profile_kind === "vless" ? "TUN active" : "Connected"} · ${status.active_profile_name}`
+              : status ? "Disconnected" : "Loading")}
+            {(error || status?.last_error) && <div>{error || status?.last_error}</div>}
           </div>
         </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem
-            layout="below"
-            disabled={!primaryProfile || busyLabel.length > 0}
-            onClick={() => void onTogglePrimaryProfile()}
-          >
-            {primaryProfile
-              ? `${primaryProfile.active ? "Disconnect" : "Connect"} primary: ${primaryProfile.name}`
-              : "Choose a primary profile for quick toggle"}
-          </ButtonItem>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => void loadStatus(true)}>
-            Refresh status
-          </ButtonItem>
-        </PanelSectionRow>
-      </PanelSection>
-
-      <PanelSection title="Saved Profiles">
-        {status?.profiles.length ? (
-          status.profiles.map((profile) => (
-            <Fragment key={profile.id}>
-              <PanelSectionRow>
-                <div style={cardStyle}>
-                  <div>
-                    <strong>{profile.name}</strong>
-                  </div>
-                  <div>Type: {profile.kind === "amneziawg" ? "AmneziaWG (unsupported)" : profile.kind}</div>
-                  <div>Interface: {profile.interface_name}</div>
-                  <div>Config: {profile.config_path}</div>
-                  <div>{profile.active ? "Currently active" : "Inactive"}</div>
-                  <div>
-                    {primaryProfileId === profile.id ? "Primary profile" : "Not primary"}
-                  </div>
-                </div>
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  disabled={busyLabel.length > 0 || profile.kind === "amneziawg"}
-                  onClick={() => void (profile.active
-                    ? runAction("Disconnecting", () => disconnectActive())
-                    : runAction("Connecting", () => connectProfile(profile.id)))}
-                >
-                  <ActionPill disabled={busyLabel.length > 0 || profile.kind === "amneziawg"}>
-                    {profile.active ? "Disconnect" : "Connect"}
-                  </ActionPill>
-                </ButtonItem>
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  disabled={profile.kind === "amneziawg" || primaryProfileId === profile.id || busyLabel.length > 0}
-                  onClick={() => setPrimaryProfileId(profile.id)}
-                >
-                  <ActionPill disabled={profile.kind === "amneziawg" || primaryProfileId === profile.id || busyLabel.length > 0}>
-                    {primaryProfileId === profile.id ? "Primary selected" : "Make primary"}
-                  </ActionPill>
-                </ButtonItem>
-              </PanelSectionRow>
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  disabled={busyLabel.length > 0}
-                  onClick={() => void runAction("Deleting", () => deleteProfile(profile.id))}
-                >
-                  <ActionPill danger disabled={busyLabel.length > 0}>
-                    Delete
-                  </ActionPill>
-                </ButtonItem>
-              </PanelSectionRow>
-            </Fragment>
-          ))
-        ) : (
+        {selected && (
           <PanelSectionRow>
-            <div style={cardStyle}>No profiles saved yet.</div>
+            <DropdownItem label="Location" rgOptions={locationOptions} selectedOption={selected.id}
+              disabled={!!busy} onChange={({ data }) => {
+                setSelectedId(data);
+                localStorage.setItem(storageKey, data);
+              }} />
           </PanelSectionRow>
+        )}
+        <Action disabled={!!busy || (!status?.connected && !selected)} onClick={() => {
+          if (status?.connected) void run("Disconnecting", disconnect);
+          else if (selected) void run("Connecting", () => connect(selected.id));
+        }}>{status?.connected ? "Disconnect" : "Connect"}</Action>
+        {status?.connected && selected && !selected.active && (
+          <Action disabled={!!busy} onClick={() => void run("Switching location", () => connect(selected.id))}>
+            Switch to {selected.name}
+          </Action>
         )}
       </PanelSection>
 
-      <CollapsiblePanelSection
-        title="Import Profile"
-        expanded={importExpanded}
-        onToggle={() => setImportExpanded((value) => !value)}
-      >
+      <Section title="Add profile or subscription">
+        <TextField label="VLESS link or HTTPS subscription URL" bIsPassword value={input}
+          onChange={(event) => setInput(event.target.value)} />
+        <TextField label="Name (optional)" value={name} onChange={(event) => setName(event.target.value)} />
+        {isSubscription && (
+          <TextField label="Refresh interval (hours)" placeholder="Provider default"
+            value={interval} onChange={(event) => setInterval(event.target.value)} />
+        )}
+        <Action disabled={!!busy || !input.trim()} onClick={async () => {
+          const ok = await run(isSubscription ? "Importing subscription" : "Saving profile", () =>
+            isSubscription ? addSubscription(input, name, interval) : saveProfile(name, input, "auto"));
+          if (ok) {
+            setInput("");
+            setName("");
+            setInterval("");
+          }
+        }}>{isSubscription ? "Add subscription" : "Add profile"}</Action>
+        <TextField label="Config file path (.vless, .conf, .ovpn)" value={filePath}
+          onChange={(event) => setFilePath(event.target.value)} />
+        <Action disabled={!!busy || !filePath.trim()} onClick={async () => {
+          if (await run("Importing file", () => importFile(filePath.trim(), name, "auto"))) {
+            setFilePath("");
+            setName("");
+          }
+        }}>Import file</Action>
+      </Section>
+
+      {selectedSubscription && (
+        <Section title="Manage subscriptions">
+          <PanelSectionRow>
+            <DropdownItem label="Subscription" selectedOption={selectedSubscription.id} disabled={!!busy}
+              rgOptions={subscriptions.map((item) => ({ data: item.id, label: item.name }))}
+              onChange={({ data }) => setSubscriptionId(data)} />
+          </PanelSectionRow>
+          <SubscriptionSettings key={selectedSubscription.id} item={selectedSubscription} busy={!!busy} run={run} />
+        </Section>
+      )}
+
+      {remove && (
+        <Section title="Manage saved profiles">
+          <PanelSectionRow>
+            <DropdownItem label="Profile" selectedOption={remove.id} disabled={!!busy}
+              rgOptions={manual.map((item) => ({ data: item.id,
+                label: item.kind === "amneziawg" ? `${item.name} (unsupported)` : item.name,
+              }))}
+              onChange={({ data }) => setProfileToRemove(data)} />
+          </PanelSectionRow>
+          <Action disabled={!!busy} onClick={() => confirmRemoval(remove.name, () => {
+            void run("Removing profile", () => deleteProfile(remove.id));
+          })}>Remove profile</Action>
+        </Section>
+      )}
+
+      <Section title="Diagnostics">
         <PanelSectionRow>
-          <div style={cardStyle}>
-            <div style={{ marginBottom: "10px" }}>
-              Supports vless:// links, .vless, .conf and .ovpn files.
-            </div>
-            <input
-              aria-label="Profile name"
-              placeholder="Profile name (optional for VLESS)"
-              style={formControlStyle}
-              value={profileName}
-              onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                setProfileName(event.target.value)
-              }
-            />
-            <select
-              aria-label="Profile type"
-              style={formControlStyle}
-              value={profileKind}
-              onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-                setProfileKind(event.target.value as KindHint)
-              }
-            >
-              <option value="auto">Auto detect</option>
-              <option value="vless">VLESS</option>
-              <option value="wireguard">WireGuard</option>
-              <option value="openvpn">OpenVPN</option>
-            </select>
-            <input
-              aria-label="Config file path"
-              placeholder="/home/deck/Downloads/profile.vless"
-              style={formControlStyle}
-              value={configPath}
-              onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                setConfigPath(event.target.value)
-              }
-            />
-            <ButtonItem layout="below" onClick={() => void onImportFromPath()}>
-              Import from file path (.vless/.conf/.ovpn)
-            </ButtonItem>
-            <textarea
-              aria-label="Config text"
-              placeholder="Paste a vless:// link, .conf or .ovpn here"
-              rows={10}
-              style={formControlStyle}
-              value={configText}
-              onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
-                setConfigText(event.target.value)
-              }
-            />
-            <ButtonItem layout="below" onClick={() => void onSaveFromText()}>
-              Save pasted config or key
-            </ButtonItem>
+          <div>
+            {Object.entries(status?.capabilities ?? {}).map(([key, path]) => (
+              <div key={key}>{key}: {path ? "Available" : "Missing"}</div>
+            ))}
+            {status?.last_handshake && <div>Latest handshake: {status.last_handshake}</div>}
+            {status?.notes.map((note) => <div key={note}>{note}</div>)}
+            {status?.last_output && <pre style={{ whiteSpace: "pre-wrap" }}>{status.last_output}</pre>}
           </div>
         </PanelSectionRow>
-      </CollapsiblePanelSection>
-
-      <CollapsiblePanelSection
-        title="Environment"
-        expanded={environmentExpanded}
-        onToggle={() => setEnvironmentExpanded((value) => !value)}
-      >
-        <PanelSectionRow>
-          <div style={cardStyle}>
-            <div>ip: {describeCapability(status?.capabilities.ip ?? null)}</div>
-            <div>wg: {describeCapability(status?.capabilities.wg ?? null)}</div>
-            <div>wg-quick: {describeCapability(status?.capabilities.wg_quick ?? null)}</div>
-            <div>Xray: {status?.capabilities.xray ? "Bundled" : "Missing"}</div>
-            <div>TUN: {describeCapability(status?.capabilities.tun ?? null)}</div>
-            <div>resolvectl: {describeCapability(status?.capabilities.resolvectl ?? null)}</div>
-            <div>openvpn: {describeCapability(status?.capabilities.openvpn ?? null)}</div>
-          </div>
-        </PanelSectionRow>
-      </CollapsiblePanelSection>
-
-      <CollapsiblePanelSection
-        title="Notes"
-        expanded={notesExpanded}
-        onToggle={() => setNotesExpanded((value) => !value)}
-        summary={`${(status?.notes ?? []).length} note${(status?.notes ?? []).length === 1 ? "" : "s"}`}
-      >
-        {pluginError ? (
-          <PanelSectionRow>
-            <div style={cardStyle}>
-              <strong>Plugin error</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{pluginError}</pre>
-            </div>
-          </PanelSectionRow>
-        ) : null}
-        {(status?.notes ?? []).map((note) => (
-          <PanelSectionRow key={note}>
-            <div style={cardStyle}>{note}</div>
-          </PanelSectionRow>
-        ))}
-        {status?.last_error ? (
-          <PanelSectionRow>
-            <div style={cardStyle}>
-              <strong>Last error</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{status.last_error}</pre>
-            </div>
-          </PanelSectionRow>
-        ) : null}
-        {status?.last_output ? (
-          <PanelSectionRow>
-            <div style={cardStyle}>
-              <strong>Last output</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{status.last_output}</pre>
-            </div>
-          </PanelSectionRow>
-        ) : null}
-        {busyLabel ? (
-          <PanelSectionRow>
-            <div style={cardStyle}>Working: {busyLabel}</div>
-          </PanelSectionRow>
-        ) : null}
-      </CollapsiblePanelSection>
+      </Section>
     </>
   );
 }
 
-export default definePlugin(() => {
-  return {
-    name: "Amnezia Decky",
-    titleView: <div>Amnezia Decky</div>,
-    content: <Content />,
-    icon: <FaShieldAlt />,
-    onDismount() {
-      console.log("Amnezia Decky unloaded");
-    },
-  };
-});
+export default definePlugin(() => ({
+  name: "Amnezia Decky",
+  titleView: <div>Amnezia Decky</div>,
+  content: <Content />,
+  icon: <FaShieldAlt />,
+}));

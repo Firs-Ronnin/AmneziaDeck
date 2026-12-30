@@ -1,0 +1,84 @@
+import base64
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from py_modules.amnezia_decky.core import ProfileManager, RuntimeState
+from py_modules.amnezia_decky.subscriptions import load_subscriptions, parse_feed, subscription_host
+
+LINK = "vless://11111111-1111-4111-8111-111111111111@example.org:443?security=tls"
+URL = "https://example.org/feed?token=private-test-token"
+
+
+class SubscriptionTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.manager = ProfileManager(str(root / "settings"), str(root / "runtime"))
+        self.addCleanup(self.manager.shutdown)
+
+    def test_formats_and_stable_ids(self):
+        plain = f"#profile-update-interval: 12\n{LINK}#Paris\nvmess://ignored".encode()
+        locations, hours, skipped = parse_feed(plain, {}, "id")
+        renamed, hours_from_header, _ = parse_feed(
+            base64.urlsafe_b64encode(plain.replace(b"Paris", b"London")).rstrip(b"="),
+            {"profile-update-interval": "6"}, "id",
+        )
+        self.assertEqual((hours, hours_from_header, skipped), (12, 6, 1))
+        self.assertEqual(locations[0].id, renamed[0].id)
+        self.assertEqual(renamed[0].name, "London")
+        with self.assertRaises(ValueError):
+            parse_feed(b"<html>Failed</html>", {}, "id")
+        with self.assertRaises(ValueError):
+            subscription_host(URL.replace("https:", "http:"))
+
+    def test_refresh_failure_preserves_locations_and_secrets(self):
+        with patch("py_modules.amnezia_decky.core.fetch_feed",
+                   side_effect=lambda url, sub_id: parse_feed(LINK.encode(),
+                                                              {"profile-update-interval": "6"}, sub_id)):
+            result = self.manager.add_subscription(URL, "Provider", "2")
+        self.assertTrue(result["ok"])
+        self.assertNotIn(URL, str(result))
+        self.assertNotIn(LINK, str(result))
+        sub = result["status"]["subscriptions"][0]
+        self.assertEqual(sub["effective_hours"], 2)
+        result = self.manager.set_subscription_interval(sub["id"], "")
+        self.assertEqual(result["status"]["subscriptions"][0]["effective_hours"], 6)
+        with patch("py_modules.amnezia_decky.core.fetch_feed", side_effect=ValueError("Network error")):
+            failed = self.manager.refresh_subscription(sub["id"])
+        self.assertFalse(failed["ok"])
+        self.assertEqual(failed["status"]["subscriptions"][0]["count"], 1)
+        self.assertEqual(failed["status"]["profiles"], result["status"]["profiles"])
+
+    def test_background_refresh_keeps_removed_active_location_until_disconnect(self):
+        with patch("py_modules.amnezia_decky.core.fetch_feed",
+                   side_effect=lambda url, sub_id: parse_feed(LINK.encode(), {}, sub_id)):
+            result = self.manager.add_subscription(URL, "", "")
+        old_id = result["status"]["profiles"][0]["id"]
+        sub = load_subscriptions(self.manager.subscriptions_path)[0]
+        sub.next_refresh = time.time() - 1
+        self.manager._store_subscriptions([sub])
+        self.manager._save_state(RuntimeState(active_profile_id=old_id))
+
+        refreshed = threading.Event()
+        store = self.manager._store_subscriptions
+
+        def store_update(entries):
+            store(entries)
+            refreshed.set()
+
+        with patch("py_modules.amnezia_decky.core.fetch_feed", side_effect=lambda url, sub_id: parse_feed(
+            LINK.replace("example.org", "example.net").encode(), {}, sub_id,
+        )), patch.object(self.manager, "_store_subscriptions", side_effect=store_update):
+            self.manager.start_subscription_refresh()
+            self.assertTrue(refreshed.wait(3))
+        with patch.object(self.manager.xray, "active", return_value=True):
+            current = self.manager.get_status()
+            self.assertTrue(next(p for p in current["profiles"] if p["id"] == old_id)["retired"])
+        state = self.manager.disconnect_active()
+        self.assertTrue(state["ok"])
+        self.assertNotIn(old_id, [p["id"] for p in state["status"]["profiles"]])

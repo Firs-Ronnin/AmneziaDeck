@@ -117,6 +117,7 @@ class Plugin:
             "last_output": None,
             "last_handshake": None,
             "profiles": [],
+            "subscriptions": [],
             "capabilities": {},
             "notes": [
                 "Backend did not finish initialization.",
@@ -140,7 +141,8 @@ class Plugin:
             }
 
     async def _main(self) -> None:
-        await asyncio.to_thread(self._ensure_manager)
+        manager = await asyncio.to_thread(self._ensure_manager)
+        manager.start_subscription_refresh()
 
     async def _unload(self) -> None:
         if self.manager is not None:
@@ -193,3 +195,15 @@ class Plugin:
 
     async def disconnect_active(self) -> dict:
         return await self._run_manager_action("disconnect_active")
+
+    async def add_subscription(self, url: str, name: str, interval: str) -> dict:
+        return await self._run_manager_action("add_subscription", url, name, interval)
+
+    async def refresh_subscription(self, subscription_id: str) -> dict:
+        return await self._run_manager_action("refresh_subscription", subscription_id)
+
+    async def set_subscription_interval(self, subscription_id: str, interval: str) -> dict:
+        return await self._run_manager_action("set_subscription_interval", subscription_id, interval)
+
+    async def delete_subscription(self, subscription_id: str) -> dict:
+        return await self._run_manager_action("delete_subscription", subscription_id)

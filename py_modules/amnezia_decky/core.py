@@ -14,6 +14,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from .subscriptions import (
+    RETRY_SECONDS, Subscription, fetch_feed, load_subscriptions,
+    parse_interval, save_subscriptions, subscription_host,
+)
 from .xray import BINARY, Xray, parse_link
 
 SYSTEM_COMMAND_PATH = "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin"
@@ -75,6 +79,8 @@ class ProfileRecord:
     config_path: str
     created_at: str
     updated_at: str
+    subscription_id: str | None = None
+    retired: bool = False
 
 
 @dataclass
@@ -99,7 +105,10 @@ class ProfileManager:
         self.logs_root = self.runtime_root / "logs"
         self.state_path = self.runtime_root / "state.json"
         self.profiles_path = self.settings_root / "profiles.json"
+        self.subscriptions_path = self.settings_root / "subscriptions.json"
         self._lock = threading.RLock()
+        self._subscription_lock = threading.Lock()
+        self._stop_refresh = threading.Event()
         self.xray = Xray()
 
         self.settings_root.mkdir(parents=True, exist_ok=True)
@@ -127,8 +136,115 @@ class ProfileManager:
         return env
 
     def shutdown(self):
+        self._stop_refresh.set()
         with self._lock:
             self.xray.stop()
+
+    def start_subscription_refresh(self) -> None:
+        threading.Thread(target=self._refresh_loop, name="subscription-refresh", daemon=True).start()
+
+    def _refresh_loop(self) -> None:
+        while not self._stop_refresh.is_set():
+            try:
+                with self._lock:
+                    due = [sub.id for sub in load_subscriptions(self.subscriptions_path)
+                           if sub.next_refresh <= time.time()]
+                for subscription_id in due:
+                    if self._stop_refresh.is_set():
+                        return
+                    self._refresh_subscription(subscription_id, only_due=True)
+            except Exception:
+                self.logger.error("Could not check subscription updates.")
+            self._stop_refresh.wait(30)
+
+    def _store_subscriptions(self, entries: list[Subscription]) -> None:
+        save_subscriptions(self.subscriptions_path, [asdict(sub) for sub in entries])
+
+    def add_subscription(self, url: str, name: str, interval: str) -> dict[str, Any]:
+        try:
+            url = url.strip()
+            host = subscription_host(url)
+            name = name.strip() or host
+            sub = Subscription(uuid.uuid4().hex, url, name[:100], parse_interval(interval))
+            with self._subscription_lock:
+                with self._lock:
+                    if any(item.url == url for item in load_subscriptions(self.subscriptions_path)):
+                        raise ValueError("This subscription is already saved.")
+                sub.locations, sub.provider_hours, sub.skipped = fetch_feed(url, sub.id)
+                sub.updated_at = time.time()
+                sub.next_refresh = sub.updated_at + sub.effective_hours * 3600
+                with self._lock:
+                    if self._stop_refresh.is_set():
+                        return self._action(False, "Plugin is shutting down.")
+                    entries = load_subscriptions(self.subscriptions_path)
+                    self._store_subscriptions([*entries, sub])
+                    return self._action(True, "Subscription added.")
+        except ValueError as exc:
+            return self._action(False, str(exc))
+        except Exception:
+            return self._action(False, "Could not save subscription.")
+
+    def _refresh_subscription(self, subscription_id: str, only_due: bool = False) -> dict[str, Any] | None:
+        with self._subscription_lock:
+            with self._lock:
+                entries = load_subscriptions(self.subscriptions_path)
+                sub = next((item for item in entries if item.id == subscription_id), None)
+                if sub is None or (only_due and sub.next_refresh > time.time()):
+                    return None
+            try:
+                locations, provider_hours, skipped = fetch_feed(sub.url, sub.id)
+                error = None
+            except ValueError as exc:
+                error = str(exc)
+            with self._lock:
+                if self._stop_refresh.is_set():
+                    return None
+                sub.error = error
+                if error is None:
+                    active_id = self._load_state().active_profile_id
+                    if not any(node.id == active_id for node in locations):
+                        active = next((node for node in sub.locations if node.id == active_id), None)
+                        if active:
+                            active.retired = True
+                            locations.append(active)
+                    sub.locations = locations
+                    sub.provider_hours = provider_hours
+                    sub.skipped = skipped
+                    sub.updated_at = time.time()
+                sub.next_refresh = time.time() + (RETRY_SECONDS if error else sub.effective_hours * 3600)
+                self._store_subscriptions(entries)
+                if not only_due:
+                    return self._action(error is None, error or "Subscription updated.")
+        return None
+
+    def refresh_subscription(self, subscription_id: str) -> dict[str, Any]:
+        return self._refresh_subscription(subscription_id) or self._action(False, "Subscription unavailable.")
+
+    def set_subscription_interval(self, subscription_id: str, interval: str) -> dict[str, Any]:
+        try:
+            hours = parse_interval(interval)
+        except ValueError as exc:
+            return self._action(False, str(exc))
+        with self._subscription_lock, self._lock:
+            entries = load_subscriptions(self.subscriptions_path)
+            sub = next((item for item in entries if item.id == subscription_id), None)
+            if sub is None:
+                return self._action(False, "Subscription unavailable.")
+            sub.hours = hours
+            sub.next_refresh = (sub.updated_at or 0) + sub.effective_hours * 3600
+            self._store_subscriptions(entries)
+            return self._action(True, "Refresh interval saved.")
+
+    def delete_subscription(self, subscription_id: str) -> dict[str, Any]:
+        with self._subscription_lock, self._lock:
+            entries = load_subscriptions(self.subscriptions_path)
+            active = self._find_profile(self._load_profiles(), self._load_state().active_profile_id)
+            if active and active.subscription_id == subscription_id:
+                result = self.disconnect_active()
+                if not result["ok"]:
+                    return result
+            self._store_subscriptions([item for item in entries if item.id != subscription_id])
+            return self._action(True, "Subscription removed.")
 
     def get_status(self) -> dict[str, Any]:
         with self._lock:
@@ -173,6 +289,7 @@ class ProfileManager:
                 "last_output": active_log or state.last_output,
                 "last_handshake": last_handshake,
                 "profiles": profile_items,
+                "subscriptions": [sub.summary() for sub in load_subscriptions(self.subscriptions_path)],
                 "capabilities": capabilities,
                 "notes": self._build_notes(capabilities, profiles),
             }
@@ -247,6 +364,9 @@ class ProfileManager:
                 profile = self._require_profile(profiles, profile_id)
                 state = self._load_state()
 
+                if profile.subscription_id:
+                    return self._action(False, "Manage this location through its subscription.")
+
                 if state.active_profile_id == profile.id:
                     self._disconnect_profile(profile)
                     state.active_profile_id = None
@@ -273,10 +393,15 @@ class ProfileManager:
 
                 if profile.kind not in ("vless", "wireguard", "openvpn"):
                     raise ValueError("Unsupported legacy profile.")
+                if profile.retired:
+                    return self._action(False, "This location is no longer in the subscription.")
                 if state.active_profile_id and state.active_profile_id != profile.id:
                     previous = self._find_profile(profiles, state.active_profile_id)
                     if previous is not None:
                         self._disconnect_profile(previous)
+                        state.active_profile_id = None
+                        state.connected_at = None
+                        self._save_state(state)
 
                 if self._is_profile_active(profile):
                     state.active_profile_id = profile.id
@@ -359,6 +484,11 @@ class ProfileManager:
             return self._format_output(result)
 
         if profile.kind == "vless":
+            if profile.subscription_id:
+                sub = next(item for item in load_subscriptions(self.subscriptions_path)
+                           if item.id == profile.subscription_id)
+                location = next(node for node in sub.locations if node.id == profile.id)
+                return self.xray.start_link(location.link, profile.interface_name, self._build_command_env())
             return self.xray.start(profile.config_path, profile.interface_name, self._build_command_env())
 
         raise RuntimeError(f"Тип профиля '{profile.kind}' не поддерживается.")
@@ -497,14 +627,21 @@ class ProfileManager:
         self._pid_path(profile).unlink(missing_ok=True)
 
     def _load_profiles(self) -> list[ProfileRecord]:
-        if not self.profiles_path.exists():
-            return []
-
-        raw = json.loads(self.profiles_path.read_text(encoding="utf-8"))
-        return [ProfileRecord(**item) for item in raw]
+        raw = json.loads(self.profiles_path.read_text(encoding="utf-8")) if self.profiles_path.exists() else []
+        profiles = [ProfileRecord(**item) for item in raw]
+        active_id = self._load_state().active_profile_id
+        for sub in load_subscriptions(self.subscriptions_path):
+            profiles.extend(
+                ProfileRecord(
+                    id=node.id, name=node.name, kind="vless", interface_name=f"amn{node.id[:12]}",
+                    config_path="", created_at="", updated_at="", subscription_id=sub.id, retired=node.retired,
+                )
+                for node in sub.locations if not node.retired or node.id == active_id
+            )
+        return profiles
 
     def _save_profiles(self, profiles: list[ProfileRecord]) -> None:
-        payload = [asdict(profile) for profile in profiles]
+        payload = [asdict(profile) for profile in profiles if not profile.subscription_id]
         self.profiles_path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2),
             encoding="utf-8",
