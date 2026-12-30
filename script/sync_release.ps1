@@ -8,7 +8,7 @@ param(
     [string]$Repository = $env:GITHUB_REPOSITORY
 )
 $ErrorActionPreference = 'Stop'
-if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or ($Tag -replace '^v', '') -cne $Version) {
+if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.-]+)?$' -or ($Tag -replace '^v', '') -cne $Version) {
     throw 'Tag and build version differ'
 }
 if ($Repository -notmatch '^[\w.-]+/[\w.-]+$' -or $Commit -notmatch '^[0-9a-f]{40}$') {
@@ -50,7 +50,10 @@ if ($remote.sha -ne $Commit) { throw 'Tag was moved during the build' }
 if ($matchesForTag.Count) {
     $release = $matchesForTag[0]
 } else {
-    $body = @{ tag_name = $Tag; name = "AmneziaDecky $Version"; draft = $true; generate_release_notes = $true }
+    $body = @{
+        tag_name = $Tag; name = "AmneziaDecky $Version"; draft = $true
+        prerelease = $Version.Contains('-'); generate_release_notes = $true
+    }
     $release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -ContentType 'application/json' -Body ($body | ConvertTo-Json)
 }
 

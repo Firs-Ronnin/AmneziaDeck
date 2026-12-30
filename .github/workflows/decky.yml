@@ -4,10 +4,12 @@ on:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
       - '[vV][0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
+      - '[vV][0-9]+.[0-9]+.[0-9]+-*'
   workflow_dispatch:
     inputs:
       tag:
-        description: Optional release tag to build (e.g. 0.2.0 or v0.2.0)
+        description: Optional release tag to build (e.g. 0.2.0, v0.2.0 or v1.0.0-alpha)
         type: string
         required: false
       attach_from_run:
@@ -42,7 +44,10 @@ jobs:
         env:
           BUILD_TAG: ${{ inputs.tag }}
         run: |
-          $pattern = '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          # SemVer without build metadata. Numeric pre-release parts cannot have leading zeros.
+          $number = '(0|[1-9][0-9]*)'
+          $label = '(0|[1-9][0-9]*|[0-9]*[a-z-][0-9a-z-]*)'
+          $pattern = "^v?$number\.$number\.$number(-$label(\.$label)*)?$"
           $sha = git rev-parse --verify HEAD
           if ($LASTEXITCODE) { throw 'Cannot determine the checked-out commit' }
           $tag = $env:BUILD_TAG
@@ -51,20 +56,24 @@ jobs:
           if ($LASTEXITCODE) { throw 'Cannot list tags on the checked-out commit' }
           if ($tag) {
             if ($tag -notmatch $pattern -or $exact -cnotcontains $tag) {
-              throw 'Expected a tag X.Y.Z or vX.Y.Z pointing to the checked-out commit'
+              throw 'Expected a tag X.Y.Z or X.Y.Z-label (optional v prefix) pointing to the checked-out commit'
             }
             $version = $tag -replace '^v', ''
           } else {
-            $versions = @($exact -match $pattern -replace '^v', '' | Sort-Object { [version]$_ } -Descending -Unique)
+            $versions = @($exact -match $pattern -replace '^v', '' | Sort-Object { [semver]$_ } -Descending -Unique)
+            # A release candidate and its final release may share a commit. Prefer the final one.
+            $stable = @($versions -notmatch '-')
+            if ($stable.Count) { $versions = $stable }
             if ($versions.Count -gt 1) { throw 'Multiple version tags on this commit. Select one in the tag input.' }
             if ($versions.Count) {
               $version = $versions[0]
             } else {
               $merged = @(git tag --merged HEAD)
               if ($LASTEXITCODE) { throw 'Cannot list reachable tags' }
-              $base = $merged -match $pattern -replace '^v', '' | Sort-Object { [version]$_ } -Descending | Select-Object -First 1
+              $base = $merged -match $pattern -replace '^v', '' | Sort-Object { [semver]$_ } -Descending | Select-Object -First 1
               if (!$base) { $base = '0.0.0' }
-              $version = "$base-dev.$($sha.Substring(0, 8))"
+              $separator = if ($base.Contains('-')) { '.' } else { '-' }
+              $version = "$base${separator}dev.$($sha.Substring(0, 8))"
             }
           }
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -155,7 +164,7 @@ jobs:
           BUILD_SHA: ${{ needs.build.outputs.commit }}
         run: |
           $tag = $env:RELEASE_TAG
-          if ($tag -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') { throw 'A version tag is required' }
+          if ($tag -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.-]+)?$') { throw 'A version tag is required' }
           $version = $tag -replace '^v', ''
           $sha = $env:BUILD_SHA
           if ($env:REPAIR_RUN) {
