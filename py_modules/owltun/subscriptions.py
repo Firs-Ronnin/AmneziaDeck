@@ -201,7 +201,7 @@ def fetch_feed(url: str, subscription_id: str) -> tuple[list[Location], int | No
     except OSError:
         raise ValueError("Could not load trusted certificates for HTTPS on this device.") from None
     try:
-        request = Request(url, headers={"User-Agent": "AmneziaDecky/1.0", "Accept": "text/plain, */*"})
+        request = Request(url, headers={"User-Agent": "OwlTun/1.0", "Accept": "text/plain, */*"})
         with build_opener(HTTPSRedirect(), HTTPSHandler(context=context)).open(request, timeout=8) as response:
             payload = bytearray()
             while True:

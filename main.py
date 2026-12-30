@@ -17,14 +17,14 @@ try:
 except ImportError:  # pragma: no cover - only used outside Decky during local checks
     decky = None
 
-from amnezia_decky import ProfileManager
+from owltun import ProfileManager
 
 
 def _get_logger() -> logging.Logger:
     if decky is not None and hasattr(decky, "logger"):
         return decky.logger  # type: ignore[return-value]
 
-    logger = logging.getLogger("amnezia_decky")
+    logger = logging.getLogger("owltun")
     if not logger.handlers:
         logging.basicConfig(level=logging.INFO)
     return logger
@@ -99,11 +99,11 @@ class Plugin:
             )
         except Exception as exc:
             self._init_error = str(exc)
-            self.logger.exception("Failed to initialize Amnezia Decky backend.")
+            self.logger.exception("Failed to initialize OwlTun backend.")
             raise
 
         self._init_error = None
-        self.logger.info("Amnezia Decky backend initialized.")
+        self.logger.info("OwlTun backend initialized.")
         return self.manager
 
     def _fallback_status(self, error_message: str) -> dict:
@@ -147,20 +147,12 @@ class Plugin:
     async def _unload(self) -> None:
         if self.manager is not None:
             await asyncio.to_thread(self.manager.shutdown)
-        _get_logger().info("Amnezia Decky backend unloading.")
+        _get_logger().info("OwlTun backend unloading.")
 
     async def _uninstall(self) -> None:
-        _get_logger().info("Amnezia Decky backend uninstall requested.")
+        _get_logger().info("OwlTun backend uninstall requested.")
         if self.manager is not None:
             await asyncio.to_thread(self.manager.disconnect_active)
-
-    async def _migration(self) -> None:
-        if decky is None:
-            return
-
-        decky.logger.info("Running migrations for Amnezia Decky.")
-        legacy_settings = os.path.join(decky.DECKY_HOME, "amnezia_decky")  # type: ignore[attr-defined]
-        decky.migrate_settings(legacy_settings)
 
     async def get_status(self) -> dict:
         try:

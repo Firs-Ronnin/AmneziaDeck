@@ -15,7 +15,7 @@ $params = @{
     Commit = 'a' * 40
     Repository = 'example/fixture'
 }
-$base = "AmneziaDecky-$version"
+$base = "OwlTun-$version"
 $names = @("$base.zip", "$base-source.zip")
 $manifest = "$base-SHA256SUMS.txt"
 $names | ForEach-Object {

@@ -6,7 +6,7 @@ import { Settings, settingsRoute } from "./Settings";
 export default definePlugin(() => {
   routerHook.addRoute(settingsRoute, Settings);
   return {
-    name: "Amnezia Decky",
+    name: "OwlTun",
     titleView: <PanelTitle />,
     content: <Panel />,
     icon: <FaShieldAlt />,

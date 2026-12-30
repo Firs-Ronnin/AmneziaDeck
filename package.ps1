@@ -1,5 +1,5 @@
 param(
-    [string]$PluginFolderName = "AmneziaDecky",
+    [string]$PluginFolderName = "OwlTun",
     [string]$OutputDir = ".\release",
     [string]$CacheDir = ".npm-cache",
     [switch]$SkipBuild

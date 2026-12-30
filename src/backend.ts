@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 export interface Profile {
   id: string;
   name: string;
-  kind: "vless" | "wireguard" | "openvpn" | "amneziawg";
+  kind: "vless" | "wireguard" | "openvpn";
   active: boolean;
   subscription_id: string | null;
   retired: boolean;
@@ -109,7 +109,7 @@ export function useBackend() {
       const result = await action();
       update(result.status);
       if (!result.ok) setActionError(result.message);
-      toaster.toast({ title: "Amnezia Decky", body: result.message });
+      toaster.toast({ title: "OwlTun", body: result.message });
       return result.ok;
     } catch {
       setActionError("Backend unavailable. Reload the plugin and try again.");

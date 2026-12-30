@@ -1,5 +1,5 @@
 {
-  "name": "Amnezia Decky",
+  "name": "OwlTun",
   "author": "OpenAI Codex",
   "flags": [
     "root"
@@ -11,7 +11,7 @@
       "vless",
       "network"
     ],
-    "description": "Manage VLESS, WireGuard and OpenVPN from Steam Deck Game Mode.",
+    "description": "VPN client for Steam Deck Game Mode. Supports VLESS, WireGuard and OpenVPN.",
     "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/decky-loader"
   }
 }

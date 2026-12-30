@@ -26,8 +26,8 @@ function Get-ReleaseItems([string]$Path) {
     }
 }
 
-$base = "AmneziaDecky-$Version"
-$files = @("$base.zip", "AmneziaDecky-$Version-source.zip")
+$base = "OwlTun-$Version"
+$files = @("$base.zip", "OwlTun-$Version-source.zip")
 $sums = "$base-SHA256SUMS.txt"
 $lines = @(Get-Content -LiteralPath (Join-Path $Directory $sums))
 if ($lines.Count -ne $files.Count) { throw 'Unexpected checksum manifest' }
@@ -51,7 +51,7 @@ if ($matchesForTag.Count) {
     $release = $matchesForTag[0]
 } else {
     $body = @{
-        tag_name = $Tag; name = "AmneziaDecky $Version"; draft = $true
+        tag_name = $Tag; name = "OwlTun $Version"; draft = $true
         prerelease = $Version.Contains('-'); generate_release_notes = $true
     }
     $release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $headers -ContentType 'application/json' -Body ($body | ConvertTo-Json)

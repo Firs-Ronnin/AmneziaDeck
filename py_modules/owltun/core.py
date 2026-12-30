@@ -39,10 +39,10 @@ def detect_profile_type(config_text: str, kind_hint: str = "auto") -> str:
         parse_link(text)
         kind = "vless"
     elif lower.startswith("vpn://"):
-        raise ValueError("Amnezia keys are no longer supported.")
+        raise ValueError("Amnezia keys are not supported.")
     elif "[interface]" in lower and "[peer]" in lower:
         if re.search(r"^\s*(jc|jmin|jmax|s[1-4]|h[1-4]|i[1-5])\s*=", lower, re.M):
-            raise ValueError("AmneziaWG is no longer supported.")
+            raise ValueError("AmneziaWG is not supported.")
         kind = "wireguard"
     elif re.search(r"^\s*(client|remote|proto|auth-user-pass|dev|<ca>)(\s|$)", lower, re.M):
         kind = "openvpn"
@@ -98,7 +98,7 @@ class ProfileManager:
         runtime_root: str,
         logger: logging.Logger | None = None,
     ) -> None:
-        self.logger = logger or logging.getLogger("amnezia_decky")
+        self.logger = logger or logging.getLogger("owltun")
         self.settings_root = Path(settings_root)
         self.runtime_root = Path(runtime_root)
         self.config_root = self.settings_root / "profiles"
@@ -306,7 +306,7 @@ class ProfileManager:
                     raise ValueError("Укажите имя профиля.")
 
                 profile_id = uuid.uuid4().hex
-                interface_name = f"amn{profile_id[:12]}"[:15]
+                interface_name = f"owl{profile_id[:12]}"[:15]
                 extension = {"openvpn": ".ovpn", "vless": ".vless"}.get(kind, ".conf")
                 config_path = self.config_root / f"{interface_name}{extension}"
                 with os.fdopen(os.open(config_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),
@@ -391,8 +391,6 @@ class ProfileManager:
                 profile = self._require_profile(profiles, profile_id)
                 state = self._load_state()
 
-                if profile.kind not in ("vless", "wireguard", "openvpn"):
-                    raise ValueError("Unsupported legacy profile.")
                 if profile.retired:
                     return self._action(False, "This location is no longer in the subscription.")
                 if state.active_profile_id and state.active_profile_id != profile.id:
@@ -463,7 +461,7 @@ class ProfileManager:
                     "--config",
                     profile.config_path,
                     "--daemon",
-                    f"amnezia-{profile.interface_name}",
+                    f"owltun-{profile.interface_name}",
                     "--writepid",
                     str(pid_path),
                     "--log",
@@ -522,9 +520,7 @@ class ProfileManager:
             self.xray.stop()
             return "Xray stopped."
 
-        if self._is_profile_active(profile):
-            raise RuntimeError("Disconnect the legacy tunnel before removing or switching profiles.")
-        return "Inactive legacy profile."
+        raise RuntimeError(f"Тип профиля '{profile.kind}' не поддерживается.")
 
     def _is_profile_active(self, profile: ProfileRecord) -> bool:
         if profile.kind == "openvpn":
@@ -633,7 +629,7 @@ class ProfileManager:
         for sub in load_subscriptions(self.subscriptions_path):
             profiles.extend(
                 ProfileRecord(
-                    id=node.id, name=node.name, kind="vless", interface_name=f"amn{node.id[:12]}",
+                    id=node.id, name=node.name, kind="vless", interface_name=f"owl{node.id[:12]}",
                     config_path="", created_at="", updated_at="", subscription_id=sub.id, retired=node.retired,
                 )
                 for node in sub.locations if not node.retired or node.id == active_id

@@ -5,8 +5,8 @@ import { FaCog } from "react-icons/fa";
 import { connect, disconnect, useBackend } from "./backend";
 import { settingsRoute } from "./Settings";
 
-const locationKey = "amnezia-decky-primary-profile-id";
-const sourceKey = "amnezia-decky-source";
+const locationKey = "owltun-location";
+const sourceKey = "owltun-source";
 const allSources = "all";
 const manualSource = "manual";
 
@@ -19,7 +19,7 @@ export function PanelTitle() {
   return (
     <Focusable className={staticClasses.Title}
       style={{ display: "flex", alignItems: "center", width: "100%", padding: 0, boxShadow: "none" }}>
-      <div style={{ flex: 1 }}>Amnezia Decky</div>
+      <div style={{ flex: 1 }}>OwlTun</div>
       <DialogButton aria-label="Settings" onClick={openSettings}
         style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 40, minWidth: 0, height: 28, padding: 0 }}>
         <FaCog />
@@ -45,7 +45,7 @@ export function Panel() {
   const [locationId, setLocationId] = useState(() => localStorage.getItem(locationKey) ?? "");
   const [sourceId, setSourceId] = useState(() => localStorage.getItem(sourceKey) ?? allSources);
 
-  const available = (status?.profiles ?? []).filter((profile) => profile.kind !== "amneziawg" && !profile.retired);
+  const available = (status?.profiles ?? []).filter((profile) => !profile.retired);
   // Only sources with usable locations are offered, so the location list is never empty.
   const sources = (status?.subscriptions ?? [])
     .filter((item) => available.some((profile) => profile.subscription_id === item.id))

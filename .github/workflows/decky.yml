@@ -1,4 +1,4 @@
-name: Amnezia Decky
+name: OwlTun
 on:
   push:
     tags:
@@ -105,32 +105,32 @@ jobs:
           npm run build
           pwsh -File ./package.ps1 -SkipBuild -OutputDir deployment
           cd deployment
-          base="AmneziaDecky-$VERSION"
-          mv AmneziaDecky.zip "$base.zip"
+          base="OwlTun-$VERSION"
+          mv OwlTun.zip "$base.zip"
           unzip -t "$base.zip"
-          for file in main.py plugin.json dist/index.js py_modules/amnezia_decky/core.py py_modules/amnezia_decky/xray.py; do
-            unzip -p "$base.zip" "AmneziaDecky/$file" | grep . >/dev/null
+          for file in main.py plugin.json dist/index.js py_modules/owltun/core.py py_modules/owltun/xray.py; do
+            unzip -p "$base.zip" "OwlTun/$file" | grep . >/dev/null
           done
-          unzip -p "$base.zip" AmneziaDecky/bin/linux-x86_64/xray > xray
+          unzip -p "$base.zip" OwlTun/bin/linux-x86_64/xray > xray
           chmod +x xray
           cd ..
           XRAY_TEST_BINARY="$PWD/deployment/xray" python -B -m unittest discover -s tests
           cd deployment
-          unzip -p "$base.zip" AmneziaDecky/package.json | jq -e --arg v "$VERSION" '.version == $v'
-          git -C .. archive --format=zip --prefix=AmneziaDecky/ --output="deployment/$base-source.zip" HEAD -- . ':(exclude)release'
+          unzip -p "$base.zip" OwlTun/package.json | jq -e --arg v "$VERSION" '.version == $v'
+          git -C .. archive --format=zip --prefix=OwlTun/ --output="deployment/$base-source.zip" HEAD -- . ':(exclude)release'
           sha256sum "$base.zip" "$base-source.zip" > "$base-SHA256SUMS.txt"
 
       - name: Upload installable Decky ZIP
         uses: actions/upload-artifact@v7.0.2
         with:
           archive: false
-          path: deployment/AmneziaDecky-${{ env.VERSION }}.zip
+          path: deployment/OwlTun-${{ env.VERSION }}.zip
           if-no-files-found: error
 
       - name: Upload source and checksums
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: AmneziaDecky-${{ env.VERSION }}-source-and-checksums
+          name: OwlTun-${{ env.VERSION }}-source-and-checksums
           path: |
             deployment/*-source.zip
             deployment/*-SHA256SUMS.txt
@@ -173,7 +173,7 @@ jobs:
             if ($LASTEXITCODE -or $run.event -ne 'push' -or $run.conclusion -ne 'success' -or
                 $run.path -cne '.github/workflows/decky.yml' -or $run.head_branch -cne $tag -or
                 $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) {
-              throw 'Select a successful AmneziaDecky tag build for the requested tag'
+              throw 'Select a successful OwlTun tag build for the requested tag'
             }
             $sha = $run.head_sha
           } elseif ($version -cne $env:BUILD_VERSION) { throw 'Tag and build version differ' }
@@ -193,7 +193,7 @@ jobs:
         with:
           github-token: ${{ inputs.attach_from_run && github.token || '' }}
           run-id: ${{ inputs.attach_from_run || github.run_id }}
-          name: AmneziaDecky-${{ steps.source.outputs.version }}.zip
+          name: OwlTun-${{ steps.source.outputs.version }}.zip
           skip-decompress: true
           path: release
 
@@ -202,7 +202,7 @@ jobs:
         with:
           github-token: ${{ inputs.attach_from_run && github.token || '' }}
           run-id: ${{ inputs.attach_from_run || github.run_id }}
-          name: AmneziaDecky-${{ steps.source.outputs.version }}-source-and-checksums
+          name: OwlTun-${{ steps.source.outputs.version }}-source-and-checksums
           path: release
 
       - name: Verify files, create a draft if needed and add missing assets

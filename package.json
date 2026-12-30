@@ -1,7 +1,7 @@
 {
-  "name": "decky-amnezia",
+  "name": "owltun",
   "version": "0.1.0",
-  "description": "Manage VLESS, WireGuard and OpenVPN from Steam Deck Game Mode.",
+  "description": "VPN client for Steam Deck Game Mode. Supports VLESS, WireGuard and OpenVPN.",
   "type": "module",
   "scripts": {
     "build": "rollup -c",

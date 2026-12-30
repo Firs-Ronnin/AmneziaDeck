@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from py_modules.amnezia_decky.core import ProfileManager, RuntimeState
-from py_modules.amnezia_decky.subscriptions import (
+from py_modules.owltun.core import ProfileManager, RuntimeState
+from py_modules.owltun.subscriptions import (
     fetch_feed, load_subscriptions, parse_feed, subscription_host, subscription_tls_context,
 )
 from urllib.error import HTTPError, URLError
@@ -58,14 +58,14 @@ class SubscriptionTests(unittest.TestCase):
                 parse_feed(body, {}, "id")
 
     def test_http_failure_reports_status_without_logging_url(self):
-        with patch("py_modules.amnezia_decky.subscriptions.build_opener") as opener:
+        with patch("py_modules.owltun.subscriptions.build_opener") as opener:
             opener.return_value.open.side_effect = HTTPError(URL, 403, URL, {}, None)
             with self.assertRaisesRegex(ValueError, "HTTP 403") as error:
                 fetch_feed(URL, "id")
         self.assertNotIn(URL, str(error.exception))
 
     def test_https_uses_system_ca_bundle_when_present(self):
-        module = "py_modules.amnezia_decky.subscriptions"
+        module = "py_modules.owltun.subscriptions"
         with patch(f"{module}.SYSTEM_CA_BUNDLE") as bundle, patch(f"{module}.ssl.create_default_context") as context:
             bundle.is_file.return_value = True
             self.assertIs(subscription_tls_context(), context.return_value)
@@ -77,14 +77,14 @@ class SubscriptionTests(unittest.TestCase):
             (socket.gaierror(URL), "DNS could not resolve"),
             (TimeoutError(URL), "did not respond in time"),
         ):
-            with self.subTest(message=message), patch("py_modules.amnezia_decky.subscriptions.build_opener") as opener:
+            with self.subTest(message=message), patch("py_modules.owltun.subscriptions.build_opener") as opener:
                 opener.return_value.open.side_effect = URLError(reason)
                 with self.assertRaisesRegex(ValueError, message) as error:
                     fetch_feed(URL, "id")
                 self.assertNotIn(URL, str(error.exception))
 
     def test_refresh_failure_preserves_locations_and_secrets(self):
-        with patch("py_modules.amnezia_decky.core.fetch_feed",
+        with patch("py_modules.owltun.core.fetch_feed",
                    side_effect=lambda url, sub_id: parse_feed(LINK.encode(),
                                                               {"profile-update-interval": "6"}, sub_id)):
             result = self.manager.add_subscription(URL, "Provider", "2")
@@ -95,14 +95,14 @@ class SubscriptionTests(unittest.TestCase):
         self.assertEqual(sub["effective_hours"], 2)
         result = self.manager.set_subscription_interval(sub["id"], "")
         self.assertEqual(result["status"]["subscriptions"][0]["effective_hours"], 6)
-        with patch("py_modules.amnezia_decky.core.fetch_feed", side_effect=ValueError("Network error")):
+        with patch("py_modules.owltun.core.fetch_feed", side_effect=ValueError("Network error")):
             failed = self.manager.refresh_subscription(sub["id"])
         self.assertFalse(failed["ok"])
         self.assertEqual(failed["status"]["subscriptions"][0]["count"], 1)
         self.assertEqual(failed["status"]["profiles"], result["status"]["profiles"])
 
     def test_background_refresh_keeps_removed_active_location_until_disconnect(self):
-        with patch("py_modules.amnezia_decky.core.fetch_feed",
+        with patch("py_modules.owltun.core.fetch_feed",
                    side_effect=lambda url, sub_id: parse_feed(LINK.encode(), {}, sub_id)):
             result = self.manager.add_subscription(URL, "", "")
         old_id = result["status"]["profiles"][0]["id"]
@@ -118,7 +118,7 @@ class SubscriptionTests(unittest.TestCase):
             store(entries)
             refreshed.set()
 
-        with patch("py_modules.amnezia_decky.core.fetch_feed", side_effect=lambda url, sub_id: parse_feed(
+        with patch("py_modules.owltun.core.fetch_feed", side_effect=lambda url, sub_id: parse_feed(
             LINK.replace("example.org", "example.net").encode(), {}, sub_id,
         )), patch.object(self.manager, "_store_subscriptions", side_effect=store_update):
             self.manager.start_subscription_refresh()

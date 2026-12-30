@@ -7,7 +7,7 @@ import {
 } from "./backend";
 import type { Run, Subscription } from "./backend";
 
-export const settingsRoute = "/amnezia-decky/settings";
+export const settingsRoute = "/owltun/settings";
 
 function Action({ children, onClick, disabled }: {
   children: ReactNode;
@@ -137,7 +137,7 @@ function ProfilesPage() {
     <Page busy={busy} error={error}>
       {profiles.map((profile) => (
         <ButtonItem key={profile.id} label={profile.name} disabled={!!busy}
-          description={`${profile.kind}${profile.kind === "amneziawg" ? " (unsupported)" : ""}${profile.active ? " · Active" : ""}`}
+          description={`${profile.kind}${profile.active ? " · Active" : ""}`}
           onClick={() => confirmRemoval(profile.name, () => {
             void run("Removing profile", () => deleteProfile(profile.id));
           })}>Remove</ButtonItem>
@@ -175,5 +175,5 @@ const pages = [
 ];
 
 export function Settings() {
-  return <SidebarNavigation title="Amnezia Decky" showTitle pages={pages} />;
+  return <SidebarNavigation title="OwlTun" showTitle pages={pages} />;
 }

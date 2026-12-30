@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from py_modules.amnezia_decky.core import (
+from py_modules.owltun.core import (
     ProfileManager,
     detect_profile_type,
     resolve_profile_source,
@@ -52,7 +52,7 @@ test
 """
 
 
-from py_modules.amnezia_decky.xray import configuration
+from py_modules.owltun.xray import configuration
 
 LINK = "vless://11111111-1111-4111-8111-111111111111@example.org:443?"
 
@@ -77,7 +77,7 @@ class ProfileDetectionTests(unittest.TestCase):
             "security=reality&sni=example.org&flow=xtls-rprx-vision&pbk=" + "a" * 43
         ]:
             with self.subTest(query=query):
-                data = configuration(LINK + query, "amn123", resolve=False)
+                data = configuration(LINK + query, "owl123", resolve=False)
                 config = json.loads(data)
                 self.assertEqual(config["inbounds"][0]["protocol"], "tun")
                 self.assertEqual(config["outbounds"][0]["protocol"], "vless")
