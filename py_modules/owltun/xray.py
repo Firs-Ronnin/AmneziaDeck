@@ -14,9 +14,65 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 BINARY = Path(__file__).resolve().parents[2] / "bin/linux-x86_64/xray"
 SHA256 = "1c5640ac2686869b34620ced0677c46482279bd371fb290dc4bade4a5fec7fcd"
+LINK_KINDS = {"vless": "vless", "hysteria2": "hysteria2", "hy2": "hysteria2"}
+XRAY_KINDS = frozenset(LINK_KINDS.values())
+
+
+def link_kind(link: str) -> str | None:
+    scheme, separator, _ = link.partition("://")
+    return LINK_KINDS.get(scheme.lower()) if separator else None
 
 
 def parse_link(link: str) -> tuple[str, dict]:
+    if link_kind(link) == "hysteria2":
+        return parse_hysteria2_link(link)
+    return parse_vless_link(link)
+
+
+def parse_hysteria2_link(link: str) -> tuple[str, dict]:
+    try:
+        if len(link) > 16384 or any(c.isspace() or ord(c) < 32 for c in link):
+            raise ValueError
+        url = urlsplit(link)
+        host = url.hostname
+        credentials, separator, endpoint = url.netloc.rpartition("@")
+        endpoint_port = endpoint.rpartition("]:")[2] if endpoint.startswith("[") else endpoint.partition(":")[2]
+    except ValueError:
+        raise ValueError("Invalid Hysteria 2 link or server address.") from None
+    if "," in endpoint_port or "-" in endpoint_port:
+        raise ValueError("Hysteria 2 port ranges are not supported.")
+    try:
+        port = url.port if url.port is not None else 443
+        auth = unquote(credentials, errors="strict")
+        if (not host or not re.fullmatch(r"[a-zA-Z0-9._:-]+", host) or not port
+                or not separator or not auth or any(ord(c) < 32 for c in auth)
+                or url.path not in ("", "/")):
+            raise ValueError
+        pairs = parse_qsl(url.query, keep_blank_values=True, strict_parsing=True)
+        query = dict(pairs)
+        if len(query) != len(pairs):
+            raise ValueError
+    except ValueError:
+        raise ValueError("Invalid Hysteria 2 link, password or server address.") from None
+
+    if query.get("insecure", "0") not in ("0", "false"):
+        raise ValueError("Disabling TLS verification is not supported.")
+    if any(key not in ("sni", "insecure") for key in query):
+        raise ValueError("Unsupported Hysteria 2 parameters. Use TLS with a single port and no obfuscation.")
+    return unquote(url.fragment).strip() or host, {
+        "protocol": "hysteria",
+        "tag": "proxy",
+        "settings": {"version": 2, "address": host, "port": port},
+        "streamSettings": {
+            "network": "hysteria",
+            "security": "tls",
+            "tlsSettings": {"serverName": query.get("sni") or host},
+            "hysteriaSettings": {"version": 2, "auth": auth},
+        },
+    }
+
+
+def parse_vless_link(link: str) -> tuple[str, dict]:
     try:
         if len(link) > 16384 or any(c.isspace() for c in link):
             raise ValueError
@@ -91,8 +147,9 @@ def configuration(link: str, interface: str, resolve: bool = True) -> bytes:
     # Resolve before taking over DNS to avoid a bootstrap loop.
     server = outbound["settings"]
     if resolve:
+        socket_type = socket.SOCK_DGRAM if outbound["protocol"] == "hysteria" else socket.SOCK_STREAM
         server["address"] = socket.getaddrinfo(server["address"], server["port"],
-                                               type=socket.SOCK_STREAM)[0][4][0]
+                                               type=socket_type)[0][4][0]
     return json.dumps({
         "log": {"loglevel": "none"},
         "dns": {"servers": ["https://1.1.1.1/dns-query"]},
@@ -145,7 +202,7 @@ class Xray:
         # Never pass credentials on the command line or return core output to Decky.
         options = dict(env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if subprocess.run(command + ["-test"], input=data, timeout=10, **options).returncode:
-            raise RuntimeError("Xray rejected the VLESS configuration.")
+            raise RuntimeError("Xray rejected the profile configuration.")
         self.stop()
         if Path("/sys/class/net", interface).exists():
             raise RuntimeError("TUN name already in use. Check for an existing Xray process.")

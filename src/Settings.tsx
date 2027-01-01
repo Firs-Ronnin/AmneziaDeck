@@ -49,7 +49,7 @@ function AddPage() {
       </DialogControlsSection>
       <DialogControlsSection>
         <DialogControlsSectionHeader>Link or subscription</DialogControlsSectionHeader>
-        <TextField label="VLESS link or HTTPS subscription URL" bIsPassword value={input}
+        <TextField label="VLESS, Hysteria 2 or HTTPS subscription URL" bIsPassword value={input}
           onChange={(event) => setInput(event.target.value)} />
         {isSubscription && (
           <TextField label="Refresh interval (hours)" placeholder="Provider default"
@@ -67,7 +67,7 @@ function AddPage() {
       </DialogControlsSection>
       <DialogControlsSection>
         <DialogControlsSectionHeader>Config file</DialogControlsSectionHeader>
-        <TextField label="Config file path (.vless, .conf, .ovpn)" value={filePath}
+        <TextField label="Config file path (.vless, .hy2, .conf, .ovpn)" value={filePath}
           onChange={(event) => setFilePath(event.target.value)} />
         <Action disabled={!!busy || !filePath.trim()} onClick={async () => {
           if (await run("Importing file", () => importFile(filePath.trim(), name, "auto"))) {

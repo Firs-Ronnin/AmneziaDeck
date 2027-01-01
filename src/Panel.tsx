@@ -62,7 +62,8 @@ export function Panel() {
     const origin = source === allSources && sources.length > 1
       ? sources.find((item) => item.data === profile.subscription_id)
       : undefined;
-    return { data: profile.id, label: origin ? `${profile.name} · ${origin.label}` : profile.name };
+    const name = profile.kind === "hysteria2" ? `${profile.name} · Hysteria 2` : profile.name;
+    return { data: profile.id, label: origin ? `${name} · ${origin.label}` : name };
   });
   const message = error || status?.last_error;
 
@@ -71,7 +72,7 @@ export function Panel() {
       <PanelSectionRow>
         <div role="status">
           {busy || (status?.connected
-            ? `${status.active_profile_kind === "vless" ? "TUN active" : "Connected"} · ${status.active_profile_name}`
+            ? `${status.active_profile_kind === "vless" || status.active_profile_kind === "hysteria2" ? "TUN active" : "Connected"} · ${status.active_profile_name}`
             : status ? "Disconnected" : "Loading")}
           {message && <div>{message}</div>}
         </div>

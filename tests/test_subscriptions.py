@@ -51,11 +51,20 @@ class SubscriptionTests(unittest.TestCase):
         for body, message in (
             (b"<!doctype html>", "returned a web page"),
             (b'{"outbounds":[]}', "configuration file"),
-            (b"vmess://abc", "contains no VLESS links"),
+            (b"vmess://abc", "contains no VLESS or Hysteria 2 links"),
             (f"{LINK}&type=invalid".encode(), "Unsupported VLESS transport"),
         ):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 parse_feed(body, {}, "id")
+
+    def test_mixed_subscription_exposes_both_profile_kinds(self):
+        body = base64.b64encode(f"{LINK}#Paris\nhysteria2://secret@example.org#London".encode())
+        with patch("py_modules.owltun.core.fetch_feed",
+                   side_effect=lambda url, sub_id: parse_feed(body, {}, sub_id)):
+            result = self.manager.add_subscription(URL, "Mixed", "")
+        self.assertTrue(result["ok"])
+        self.assertEqual({profile["kind"] for profile in result["status"]["profiles"]}, {"vless", "hysteria2"})
+        self.assertNotIn("hysteria2://secret", str(result))
 
     def test_http_failure_reports_status_without_logging_url(self):
         with patch("py_modules.owltun.subscriptions.build_opener") as opener:

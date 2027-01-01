@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 export interface Profile {
   id: string;
   name: string;
-  kind: "vless" | "wireguard" | "openvpn";
+  kind: "vless" | "hysteria2" | "wireguard" | "openvpn";
   active: boolean;
   subscription_id: string | null;
   retired: boolean;

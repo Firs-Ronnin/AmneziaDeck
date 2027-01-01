@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from .xray import parse_link
+from .xray import link_kind, parse_link
 
 DEFAULT_HOURS = 24
 MAX_HOURS = 720
@@ -146,9 +146,9 @@ def parse_feed(body: bytes, headers, subscription_id: str) -> tuple[list[Locatio
     try:
         content = body.decode("utf-8-sig").strip()
         if content.startswith("<"):
-            raise ValueError("The provider returned a web page. Use its direct VLESS subscription URL.")
+            raise ValueError("The provider returned a web page. Use its direct subscription URL.")
         if content.startswith(("{", "[")) or content.lower().startswith(("proxies:", "proxy-groups:")):
-            raise ValueError("The provider returned a configuration file. Select its VLESS links or Base64 export.")
+            raise ValueError("The provider returned a configuration file. Select its text links or Base64 export.")
     except UnicodeError:
         raise ValueError("The subscription response is not UTF-8 text.") from None
 
@@ -160,13 +160,13 @@ def parse_feed(body: bytes, headers, subscription_id: str) -> tuple[list[Locatio
                                        altchars=b"-_", validate=True).decode("utf-8-sig")
             entries = split_entries(decoded)
         except ValueError:
-            raise ValueError("Expected a text or Base64 subscription with VLESS links.") from None
+            raise ValueError("Expected a text or Base64 subscription with VLESS or Hysteria 2 links.") from None
 
     locations: dict[str, Location] = {}
     rejected: dict[str, int] = {}
     skipped = 0
     for line in entries:
-        if not line.lower().startswith("vless://"):
+        if not link_kind(line):
             skipped += 1
             continue
         try:
@@ -184,8 +184,8 @@ def parse_feed(body: bytes, headers, subscription_id: str) -> tuple[list[Locatio
     if not locations:
         if rejected:
             reason = max(rejected, key=rejected.__getitem__)
-            raise ValueError(f"No VLESS locations could be imported. {reason}")
-        raise ValueError("The subscription contains no VLESS links.")
+            raise ValueError(f"No locations could be imported. {reason}")
+        raise ValueError("The subscription contains no VLESS or Hysteria 2 links.")
     try:
         interval = parse_interval(provider_hours or "")
     except ValueError:

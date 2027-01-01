@@ -35,17 +35,18 @@ You can also install a newer ZIP manually. Disconnect the active tunnel first.
 
 ## Usage
 
-1. In settings, open **Add** and paste a `vless://` link or an HTTPS subscription URL. To import a file, enter the path to a `.vless`, `.conf` or `.ovpn` file.
+1. In settings, open **Add** and paste a `vless://`, `hysteria2://`, `hy2://` or HTTPS subscription URL. You can also import a `.vless`, `.hy2`, `.conf` or `.ovpn` file.
+
 2. In the plugin panel, choose a **Source** and a **Location**. Source appears only when there are several.
 3. Press **Connect**.
 
 Choosing another location does not interrupt the current connection. Press **Switch to …** to apply it.
 
-For VLESS, **TUN active** means that Xray is running and the network interface exists. It does not confirm that the server is reachable. Check your external IP, DNS, IPv6 and in-game UDP after the first connection.
+For VLESS and Hysteria 2, **TUN active** means that Xray is running and the network interface exists. Check your external IP, DNS, IPv6 and in-game UDP after the first connection.
 
 ### Subscriptions
 
-OwlTun accepts lists of VLESS links in plain text or Base64. Other protocols and unsupported links are skipped.
+OwlTun accepts mixed lists of VLESS and Hysteria 2 links in plain text or Base64. Other protocols and unsupported links are skipped.
 
 The refresh interval can be 1 to 720 hours. If it is blank, OwlTun uses the provider's `profile-update-interval`, or 24 hours if there is none. Updates run in the background while Decky is running. After a failed update, the last list is kept and OwlTun retries in 15 minutes.
 
@@ -57,6 +58,7 @@ If the provider removes the location you are using, it stays connected until you
 |---|---|
 | VLESS security | TLS, REALITY |
 | VLESS transport | TCP (optional Vision), WebSocket, gRPC, XHTTP (basic options) |
+| Hysteria 2 | TLS, password, optional SNI and one UDP port. The network must allow outbound UDP. |
 | WireGuard | `.conf` |
 | OpenVPN | `.ovpn` |
 
