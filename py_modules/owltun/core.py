@@ -311,6 +311,7 @@ class ProfileManager:
                 extension = {
                     "openvpn": ".ovpn", "vless": ".vless", "hysteria2": ".hy2",
                     "trojan": ".trojan", "shadowsocks": ".ss", "vmess": ".vmess",
+                    "socks5": ".socks5", "http": ".http", "https": ".https",
                 }.get(kind, ".conf")
                 config_path = self.config_root / f"{interface_name}{extension}"
                 with os.fdopen(os.open(config_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),

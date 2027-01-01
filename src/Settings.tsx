@@ -40,7 +40,8 @@ function AddPage() {
   const [name, setName] = useState("");
   const [interval, setInterval] = useState("");
   const [filePath, setFilePath] = useState("");
-  const isSubscription = /^https:/i.test(input.trim());
+  const [inputKind, setInputKind] = useState<"profile" | "subscription">("profile");
+  const isSubscription = inputKind === "subscription";
 
   return (
     <Page busy={busy} error={error}>
@@ -49,7 +50,13 @@ function AddPage() {
       </DialogControlsSection>
       <DialogControlsSection>
         <DialogControlsSectionHeader>Link or subscription</DialogControlsSectionHeader>
-        <TextField label="Proxy link or HTTPS subscription URL" bIsPassword value={input}
+        <DropdownItem label="Import type" selectedOption={inputKind} disabled={!!busy}
+          rgOptions={[
+            { data: "profile", label: "Proxy profile" },
+            { data: "subscription", label: "HTTPS subscription" },
+          ]}
+          onChange={({ data }) => setInputKind(data)} />
+        <TextField label={isSubscription ? "HTTPS subscription URL" : "Proxy link"} bIsPassword value={input}
           onChange={(event) => setInput(event.target.value)} />
         {isSubscription && (
           <TextField label="Refresh interval (hours)" placeholder="Provider default"

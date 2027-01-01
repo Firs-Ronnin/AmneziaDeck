@@ -46,7 +46,7 @@ For VLESS and Hysteria 2, **TUN active** means that Xray is running and the netw
 
 ### Subscriptions
 
-OwlTun accepts mixed lists of VLESS, Hysteria 2, Trojan, Shadowsocks and VMess links in plain text or Base64. Unsupported links are skipped. Individual links can also be pasted in **Add** or imported from a text file.
+OwlTun accepts mixed lists of supported proxy links in plain text or Base64. In **Add**, choose **HTTPS subscription** for a subscription URL or **Proxy profile** for an individual proxy link, including an HTTPS proxy.
 
 The refresh interval can be 1 to 720 hours. If it is blank, OwlTun uses the provider's `profile-update-interval`, or 24 hours if there is none. Updates run in the background while Decky is running. After a failed update, the last list is kept and OwlTun retries in 15 minutes.
 
@@ -62,6 +62,8 @@ If the provider removes the location you are using, it stays connected until you
 | Trojan | `trojan://`, TLS or REALITY, TCP, WebSocket, gRPC and basic XHTTP |
 | Shadowsocks | `ss://`, SIP002 and legacy Base64, AEAD and Shadowsocks 2022 ciphers. External plugins are unsupported. |
 | VMess | `vmess://` Base64 JSON, AEAD with `alterId=0`, TCP, WebSocket, gRPC and basic XHTTP |
+| SOCKS5 | `socks5://host:port`, optional username and password. UDP requires server support. |
+| HTTP(S) | `http://host:port` or `https://host:port`, optional username and password. TCP only. |
 | WireGuard | `.conf` |
 | OpenVPN | `.ovpn` |
 

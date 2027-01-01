@@ -45,7 +45,7 @@ Xray-core уже включён в ZIP плагина. Утилиты WireGuard 
 
 ### Подписки
 
-OwlTun принимает смешанные списки VLESS, Hysteria 2, Trojan, Shadowsocks и VMess в обычном тексте или Base64. Неподдерживаемые ссылки пропускаются. Отдельные ссылки можно вставить в разделе **Add** или импортировать из текстового файла.
+OwlTun принимает смешанные списки поддерживаемых прокси в обычном тексте или Base64. В разделе **Add** выберите **HTTPS subscription** для URL подписки или **Proxy profile** для отдельной ссылки, включая HTTPS-прокси.
 
 Период обновления – от 1 до 720 часов. Если оставить поле пустым, используется `profile-update-interval` провайдера, а без него – 24 часа. Подписки обновляются в фоне, пока работает Decky. Если обновление не удалось, сохраняется последний список, а запрос повторяется через 15 минут.
 
@@ -61,6 +61,8 @@ OwlTun принимает смешанные списки VLESS, Hysteria 2, Tro
 | Trojan | `trojan://`, TLS или REALITY, TCP, WebSocket, gRPC и базовый XHTTP |
 | Shadowsocks | `ss://`, SIP002 и старый формат Base64, AEAD и Shadowsocks 2022. Внешние плагины не поддерживаются. |
 | VMess | `vmess://` с Base64 JSON, AEAD с `alterId=0`, TCP, WebSocket, gRPC и базовый XHTTP |
+| SOCKS5 | `socks5://host:port`, необязательные логин и пароль. UDP зависит от сервера. |
+| HTTP(S) | `http://host:port` или `https://host:port`, необязательные логин и пароль. Только TCP. |
 | WireGuard | `.conf` |
 | OpenVPN | `.ovpn` |
 

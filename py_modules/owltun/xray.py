@@ -18,6 +18,7 @@ SHA256 = "1c5640ac2686869b34620ced0677c46482279bd371fb290dc4bade4a5fec7fcd"
 LINK_KINDS = {
     "vless": "vless", "hysteria2": "hysteria2", "hy2": "hysteria2",
     "trojan": "trojan", "ss": "shadowsocks", "vmess": "vmess",
+    "socks5": "socks5", "http": "http", "https": "https",
 }
 XRAY_KINDS = frozenset(LINK_KINDS.values())
 SS_AEAD = {"aes-128-gcm", "aes-256-gcm", "chacha20-poly1305", "chacha20-ietf-poly1305",
@@ -34,13 +35,40 @@ def link_kind(link: str) -> str | None:
 def parse_link(link: str) -> tuple[str, dict]:
     if len(link) > 16384 or any(c.isspace() or ord(c) < 32 for c in link):
         raise ValueError("Invalid proxy link.")
+    kind = link_kind(link)
+    if kind in ("socks5", "http", "https"):
+        return parse_basic_proxy_link(link, kind)
     parser = {
         "vless": parse_vless_link, "hysteria2": parse_hysteria2_link,
         "trojan": parse_trojan_link, "shadowsocks": parse_shadowsocks_link, "vmess": parse_vmess_link,
-    }.get(link_kind(link))
+    }.get(kind)
     if parser is None:
         raise ValueError("Unsupported proxy link scheme.")
     return parser(link)
+
+
+def parse_basic_proxy_link(link: str, kind: str) -> tuple[str, dict]:
+    try:
+        url = urlsplit(link)
+        default_port = {"socks5": 1080, "http": 80, "https": 443}[kind]
+        settings = endpoint_settings(url.hostname, default_port if url.port is None else url.port)
+        if url.path not in ("", "/") or url.query:
+            raise ValueError
+        if url.username is not None:
+            user = unquote(url.username, errors="strict")
+            password = unquote(url.password or "", errors="strict")
+            if not user or not password or any(ord(char) < 32 or ord(char) == 127 for char in user + password):
+                raise ValueError
+            settings.update(user=user, **{"pass": password})
+    except ValueError:
+        raise ValueError("Invalid proxy URL. Use a host and port with optional username and password.") from None
+    outbound = {"protocol": "socks" if kind == "socks5" else "http", "tag": "proxy", "settings": settings}
+    if kind == "https":
+        outbound["streamSettings"] = {
+            "network": "tcp", "security": "tls",
+            "tlsSettings": {"serverName": settings["address"]},
+        }
+    return unquote(url.fragment).strip() or settings["address"], outbound
 
 
 def decode_base64(value: str) -> bytes:
@@ -291,6 +319,11 @@ def configuration(link: str, interface: str, resolve: bool = True) -> bytes:
         socket_type = socket.SOCK_DGRAM if outbound["protocol"] == "hysteria" else socket.SOCK_STREAM
         server["address"] = socket.getaddrinfo(server["address"], server["port"],
                                                type=socket_type)[0][4][0]
+    outbounds = [outbound, {"protocol": "dns", "tag": "dns"}]
+    rules = [{"type": "field", "inboundTag": ["tun"], "port": 53, "outboundTag": "dns"}]
+    if outbound["protocol"] == "http":
+        outbounds.append({"protocol": "blackhole", "tag": "block-udp"})
+        rules.append({"type": "field", "inboundTag": ["tun"], "network": "udp", "outboundTag": "block-udp"})
     return json.dumps({
         "log": {"loglevel": "none"},
         "dns": {"servers": ["https://1.1.1.1/dns-query"]},
@@ -299,9 +332,8 @@ def configuration(link: str, interface: str, resolve: bool = True) -> bytes:
             "autoSystemRoutingTable": ["0.0.0.0/1", "128.0.0.0/1", "::/1", "8000::/1"],
             "autoOutboundsInterface": "auto", "autoSystemDnsToGateway": True,
         }}],
-        "outbounds": [outbound, {"protocol": "dns", "tag": "dns"}],
-        "routing": {"rules": [{"type": "field", "inboundTag": ["tun"], "port": 53,
-                               "outboundTag": "dns"}]},
+        "outbounds": outbounds,
+        "routing": {"rules": rules},
     }).encode()
 
 
