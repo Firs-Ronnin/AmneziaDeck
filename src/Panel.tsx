@@ -10,6 +10,11 @@ const sourceKey = "owltun-source";
 const allSources = "all";
 const manualSource = "manual";
 
+const protocolLabels = {
+  vless: "VLESS", hysteria2: "Hysteria 2", trojan: "Trojan", shadowsocks: "Shadowsocks",
+  vmess: "VMess", wireguard: "WireGuard", openvpn: "OpenVPN",
+} as const;
+
 function openSettings() {
   Navigation.Navigate(settingsRoute);
   Navigation.CloseSideMenus();
@@ -62,7 +67,7 @@ export function Panel() {
     const origin = source === allSources && sources.length > 1
       ? sources.find((item) => item.data === profile.subscription_id)
       : undefined;
-    const name = profile.kind === "hysteria2" ? `${profile.name} · Hysteria 2` : profile.name;
+    const name = `${profile.name} · ${protocolLabels[profile.kind]}`;
     return { data: profile.id, label: origin ? `${name} · ${origin.label}` : name };
   });
   const message = error || status?.last_error;
@@ -72,7 +77,7 @@ export function Panel() {
       <PanelSectionRow>
         <div role="status">
           {busy || (status?.connected
-            ? `${status.active_profile_kind === "vless" || status.active_profile_kind === "hysteria2" ? "TUN active" : "Connected"} · ${status.active_profile_name}`
+            ? `${status.active_profile_kind === "wireguard" || status.active_profile_kind === "openvpn" ? "Connected" : "TUN active"} · ${status.active_profile_name}`
             : status ? "Disconnected" : "Loading")}
           {message && <div>{message}</div>}
         </div>

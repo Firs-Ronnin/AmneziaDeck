@@ -48,7 +48,7 @@ def detect_profile_type(config_text: str, kind_hint: str = "auto") -> str:
     elif re.search(r"^\s*(client|remote|proto|auth-user-pass|dev|<ca>)(\s|$)", lower, re.M):
         kind = "openvpn"
     else:
-        raise ValueError("Expected a VLESS or Hysteria 2 link, WireGuard .conf or OpenVPN .ovpn.")
+        raise ValueError("Expected a supported proxy link, WireGuard .conf or OpenVPN .ovpn.")
     if kind_hint not in ("auto", kind):
         raise ValueError("Selected type does not match the profile.")
     return kind
@@ -308,7 +308,10 @@ class ProfileManager:
 
                 profile_id = uuid.uuid4().hex
                 interface_name = f"owl{profile_id[:12]}"[:15]
-                extension = {"openvpn": ".ovpn", "vless": ".vless", "hysteria2": ".hy2"}.get(kind, ".conf")
+                extension = {
+                    "openvpn": ".ovpn", "vless": ".vless", "hysteria2": ".hy2",
+                    "trojan": ".trojan", "shadowsocks": ".ss", "vmess": ".vmess",
+                }.get(kind, ".conf")
                 config_path = self.config_root / f"{interface_name}{extension}"
                 with os.fdopen(os.open(config_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),
                                "w", encoding="utf-8") as config:
@@ -597,7 +600,7 @@ class ProfileManager:
         capabilities: dict[str, str | None],
         profiles: list[ProfileRecord],
     ) -> list[str]:
-        notes = ["VLESS and Hysteria 2 use Xray TUN. Tunnel status does not verify server connectivity."]
+        notes = ["Xray TUN status does not verify server connectivity."]
         if any(p.kind in XRAY_KINDS for p in profiles):
             for key in ("xray", "tun", "resolvectl"):
                 if not capabilities[key]:

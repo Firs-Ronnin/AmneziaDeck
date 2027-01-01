@@ -160,7 +160,7 @@ def parse_feed(body: bytes, headers, subscription_id: str) -> tuple[list[Locatio
                                        altchars=b"-_", validate=True).decode("utf-8-sig")
             entries = split_entries(decoded)
         except ValueError:
-            raise ValueError("Expected a text or Base64 subscription with VLESS or Hysteria 2 links.") from None
+            raise ValueError("Expected a text or Base64 subscription with proxy links.") from None
 
     locations: dict[str, Location] = {}
     rejected: dict[str, int] = {}
@@ -185,7 +185,7 @@ def parse_feed(body: bytes, headers, subscription_id: str) -> tuple[list[Locatio
         if rejected:
             reason = max(rejected, key=rejected.__getitem__)
             raise ValueError(f"No locations could be imported. {reason}")
-        raise ValueError("The subscription contains no VLESS or Hysteria 2 links.")
+        raise ValueError("The subscription contains no supported proxy links.")
     try:
         interval = parse_interval(provider_hours or "")
     except ValueError:

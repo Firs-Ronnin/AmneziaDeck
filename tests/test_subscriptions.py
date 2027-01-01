@@ -51,7 +51,7 @@ class SubscriptionTests(unittest.TestCase):
         for body, message in (
             (b"<!doctype html>", "returned a web page"),
             (b'{"outbounds":[]}', "configuration file"),
-            (b"vmess://abc", "contains no VLESS or Hysteria 2 links"),
+            (b"tuic://abc", "contains no supported proxy links"),
             (f"{LINK}&type=invalid".encode(), "Unsupported VLESS transport"),
         ):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
