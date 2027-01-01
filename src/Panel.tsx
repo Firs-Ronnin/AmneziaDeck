@@ -10,6 +10,12 @@ const sourceKey = "owltun-source";
 const allSources = "all";
 const manualSource = "manual";
 
+const protocolLabels = {
+  vless: "VLESS", hysteria2: "Hysteria 2", trojan: "Trojan", shadowsocks: "Shadowsocks",
+  vmess: "VMess", wireguard: "WireGuard", openvpn: "OpenVPN",
+  socks5: "SOCKS5", http: "HTTP", https: "HTTPS",
+} as const;
+
 function openSettings() {
   Navigation.Navigate(settingsRoute);
   Navigation.CloseSideMenus();
@@ -62,18 +68,23 @@ export function Panel() {
     const origin = source === allSources && sources.length > 1
       ? sources.find((item) => item.data === profile.subscription_id)
       : undefined;
-    return { data: profile.id, label: origin ? `${profile.name} · ${origin.label}` : profile.name };
+    const name = `${profile.name} · ${protocolLabels[profile.kind]}`;
+    return { data: profile.id, label: origin ? `${name} · ${origin.label}` : name };
   });
   const message = error || status?.last_error;
+  const displayedKind = status?.connected ? status.active_profile_kind : selected?.kind;
 
   return (
     <PanelSection title="Connection">
       <PanelSectionRow>
         <div role="status">
           {busy || (status?.connected
-            ? `${status.active_profile_kind === "vless" ? "TUN active" : "Connected"} · ${status.active_profile_name}`
+            ? `${status.active_profile_kind === "wireguard" || status.active_profile_kind === "openvpn" ? "Connected" : "TUN active"} · ${status.active_profile_name}`
             : status ? "Disconnected" : "Loading")}
           {message && <div>{message}</div>}
+          {(displayedKind === "http" || displayedKind === "https") && (
+            <div>HTTP proxy supports TCP only.</div>
+          )}
         </div>
       </PanelSectionRow>
       {sources.length > 1 && (

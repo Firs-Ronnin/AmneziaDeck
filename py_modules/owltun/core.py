@@ -18,7 +18,7 @@ from .subscriptions import (
     RETRY_SECONDS, Subscription, fetch_feed, load_subscriptions,
     parse_interval, save_subscriptions, subscription_host,
 )
-from .xray import BINARY, Xray, parse_link
+from .xray import BINARY, XRAY_KINDS, Xray, link_kind, parse_link
 
 SYSTEM_COMMAND_PATH = "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin"
 
@@ -35,9 +35,10 @@ def normalize_text(value: str) -> str:
 def detect_profile_type(config_text: str, kind_hint: str = "auto") -> str:
     text = config_text.strip()
     lower = text.lower()
-    if lower.startswith("vless://"):
+    proxy_kind = link_kind(text)
+    if proxy_kind:
         parse_link(text)
-        kind = "vless"
+        kind = proxy_kind
     elif lower.startswith("vpn://"):
         raise ValueError("Amnezia keys are not supported.")
     elif "[interface]" in lower and "[peer]" in lower:
@@ -47,7 +48,7 @@ def detect_profile_type(config_text: str, kind_hint: str = "auto") -> str:
     elif re.search(r"^\s*(client|remote|proto|auth-user-pass|dev|<ca>)(\s|$)", lower, re.M):
         kind = "openvpn"
     else:
-        raise ValueError("Expected vless://, WireGuard .conf or OpenVPN .ovpn.")
+        raise ValueError("Expected a supported proxy link, WireGuard .conf or OpenVPN .ovpn.")
     if kind_hint not in ("auto", kind):
         raise ValueError("Selected type does not match the profile.")
     return kind
@@ -63,7 +64,7 @@ def resolve_profile_source(name: str, source_text: str, kind_hint: str = "auto")
             raise ValueError("Unsupported profile format.")
         name = name or str(payload.get("description") or payload.get("hostName") or "").strip()
     kind = detect_profile_type(text, kind_hint)
-    if kind == "vless" and not name:
+    if kind in XRAY_KINDS and not name:
         name, _ = parse_link(text.strip())
     if not name:
         raise ValueError("Укажите имя профиля.")
@@ -259,7 +260,7 @@ class ProfileManager:
 
             if active_profile is not None:
                 connected = self._is_profile_active(active_profile)
-                if not connected and active_profile.kind == "vless":
+                if not connected and active_profile.kind in XRAY_KINDS:
                     self.xray.stop()
                     state.last_error = "Xray stopped or the TUN interface disappeared."
                 if connected:
@@ -307,7 +308,11 @@ class ProfileManager:
 
                 profile_id = uuid.uuid4().hex
                 interface_name = f"owl{profile_id[:12]}"[:15]
-                extension = {"openvpn": ".ovpn", "vless": ".vless"}.get(kind, ".conf")
+                extension = {
+                    "openvpn": ".ovpn", "vless": ".vless", "hysteria2": ".hy2",
+                    "trojan": ".trojan", "shadowsocks": ".ss", "vmess": ".vmess",
+                    "socks5": ".socks5", "http": ".http", "https": ".https",
+                }.get(kind, ".conf")
                 config_path = self.config_root / f"{interface_name}{extension}"
                 with os.fdopen(os.open(config_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),
                                "w", encoding="utf-8") as config:
@@ -349,7 +354,7 @@ class ProfileManager:
 
                 config_text = path.read_text(encoding="utf-8")
                 profile_name = name.strip()
-                if not profile_name and not config_text.strip().lower().startswith("vless://"):
+                if not profile_name and not link_kind(config_text.strip()):
                     profile_name = path.stem
                 return self.save_profile(profile_name, config_text, kind_hint)
             except Exception as exc:  # pragma: no cover - exercised via public contract
@@ -481,7 +486,7 @@ class ProfileManager:
             result = self._run_command(["wg-quick", "up", profile.config_path])
             return self._format_output(result)
 
-        if profile.kind == "vless":
+        if profile.kind in XRAY_KINDS:
             if profile.subscription_id:
                 sub = next(item for item in load_subscriptions(self.subscriptions_path)
                            if item.id == profile.subscription_id)
@@ -516,7 +521,7 @@ class ProfileManager:
             result = self._run_command(["wg-quick", "down", profile.config_path], allow_missing=True)
             return self._format_output(result)
 
-        if profile.kind == "vless":
+        if profile.kind in XRAY_KINDS:
             self.xray.stop()
             return "Xray stopped."
 
@@ -533,7 +538,7 @@ class ProfileManager:
                 return False
             return self._pid_alive(pid)
 
-        if profile.kind == "vless":
+        if profile.kind in XRAY_KINDS:
             return self.xray.active(profile.interface_name)
 
         if shutil.which("ip") is None:
@@ -596,11 +601,11 @@ class ProfileManager:
         capabilities: dict[str, str | None],
         profiles: list[ProfileRecord],
     ) -> list[str]:
-        notes = ["VLESS uses Xray TUN. Tunnel status does not verify server connectivity."]
-        if any(p.kind == "vless" for p in profiles):
+        notes = ["Xray TUN status does not verify server connectivity."]
+        if any(p.kind in XRAY_KINDS for p in profiles):
             for key in ("xray", "tun", "resolvectl"):
                 if not capabilities[key]:
-                    notes.append(f"VLESS requires {key}.")
+                    notes.append(f"Xray profiles require {key}.")
         if any(profile.kind == "wireguard" for profile in profiles) and not capabilities["wg_quick"]:
             notes.append("Для WireGuard нужен пакет с командой wg-quick.")
 
@@ -629,7 +634,7 @@ class ProfileManager:
         for sub in load_subscriptions(self.subscriptions_path):
             profiles.extend(
                 ProfileRecord(
-                    id=node.id, name=node.name, kind="vless", interface_name=f"owl{node.id[:12]}",
+                    id=node.id, name=node.name, kind=link_kind(node.link) or "vless", interface_name=f"owl{node.id[:12]}",
                     config_path="", created_at="", updated_at="", subscription_id=sub.id, retired=node.retired,
                 )
                 for node in sub.locations if not node.retired or node.id == active_id

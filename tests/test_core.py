@@ -92,6 +92,24 @@ class ProfileDetectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 detect_profile_type(link)
 
+    def test_hysteria2_config(self):
+        link = "hy2://user:pass%40word@[2001:db8::1]?sni=example.org#Test"
+        self.assertEqual(detect_profile_type(link), "hysteria2")
+        data = configuration(link, "owl123", resolve=False)
+        outbound = json.loads(data)["outbounds"][0]
+        self.assertEqual(outbound["protocol"], "hysteria")
+        self.assertEqual(outbound["settings"], {"version": 2, "address": "2001:db8::1", "port": 443})
+        self.assertEqual(outbound["streamSettings"]["hysteriaSettings"]["auth"], "user:pass@word")
+        if os.getenv("XRAY_TEST_BINARY"):
+            subprocess.run([os.environ["XRAY_TEST_BINARY"], "run", "-test",
+                            "-format", "json", "-c", "stdin:"],
+                           input=data, check=True, timeout=10)
+
+    def test_rejects_unsupported_hysteria2_options(self):
+        for suffix in (":443,5000-6000", "?obfs=salamander", "?insecure=1"):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                detect_profile_type("hysteria2://secret@example.org" + suffix)
+
 
 class ProfileManagerTests(unittest.TestCase):
     def setUp(self) -> None:

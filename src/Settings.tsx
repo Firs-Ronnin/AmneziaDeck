@@ -40,7 +40,8 @@ function AddPage() {
   const [name, setName] = useState("");
   const [interval, setInterval] = useState("");
   const [filePath, setFilePath] = useState("");
-  const isSubscription = /^https:/i.test(input.trim());
+  const [inputKind, setInputKind] = useState<"profile" | "subscription">("profile");
+  const isSubscription = inputKind === "subscription";
 
   return (
     <Page busy={busy} error={error}>
@@ -49,7 +50,13 @@ function AddPage() {
       </DialogControlsSection>
       <DialogControlsSection>
         <DialogControlsSectionHeader>Link or subscription</DialogControlsSectionHeader>
-        <TextField label="VLESS link or HTTPS subscription URL" bIsPassword value={input}
+        <DropdownItem label="Import type" selectedOption={inputKind} disabled={!!busy}
+          rgOptions={[
+            { data: "profile", label: "Proxy profile" },
+            { data: "subscription", label: "HTTPS subscription" },
+          ]}
+          onChange={({ data }) => setInputKind(data)} />
+        <TextField label={isSubscription ? "HTTPS subscription URL" : "Proxy link"} bIsPassword value={input}
           onChange={(event) => setInput(event.target.value)} />
         {isSubscription && (
           <TextField label="Refresh interval (hours)" placeholder="Provider default"
@@ -67,7 +74,7 @@ function AddPage() {
       </DialogControlsSection>
       <DialogControlsSection>
         <DialogControlsSectionHeader>Config file</DialogControlsSectionHeader>
-        <TextField label="Config file path (.vless, .conf, .ovpn)" value={filePath}
+        <TextField label="Path to a proxy link, WireGuard or OpenVPN file" value={filePath}
           onChange={(event) => setFilePath(event.target.value)} />
         <Action disabled={!!busy || !filePath.trim()} onClick={async () => {
           if (await run("Importing file", () => importFile(filePath.trim(), name, "auto"))) {
